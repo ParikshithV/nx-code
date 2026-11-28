@@ -17,7 +17,8 @@ import {
   type ProviderInfo,
 } from '@flocode/protocol';
 import { ExploreTab, type ExploreContext, type ExploreRequest } from './explore.js';
-import { Scroll, useLineInput, useSize, wrap } from './ui.js';
+import { CommandBar, paletteHeight } from './command.js';
+import { Hints, InputText, Scroll, THEME, useLineInput, useSize, wrap } from './ui.js';
 import { COMMAND_HELP, parseCommand } from './views.js';
 
 type Tab = 'explore' | 'agent' | 'edits' | 'container';
@@ -41,13 +42,13 @@ function eventLines(events: AgentEvent[], width: number) {
   for (const e of events) {
     if (e.type === 'user') {
       lines.push({ text: '' });
-      for (const l of wrap(`› ${e.text}`, width)) lines.push({ text: l, color: 'cyan', bold: true });
+      for (const l of wrap(`› ${e.text}`, width)) lines.push({ text: l, color: THEME.accent, bold: true });
     } else if (e.type === 'text') for (const l of wrap(e.delta, width)) lines.push({ text: l });
     else if (e.type === 'tool_call') lines.push({ text: truncate(`  ⚙ ${e.name} ${JSON.stringify(e.input)}`, width), color: 'yellow', dim: true });
     else if (e.type === 'tool_result') {
       const first = e.output.split('\n').find((x) => x.trim()) ?? '';
       lines.push({ text: truncate(`    ↳ ${first}`, width), color: e.isError ? 'red' : 'gray', dim: !e.isError });
-    } else if (e.type === 'highlight') lines.push({ text: truncate(`  ◎ highlighted ${e.nodeIds.length} node(s)${e.note ? `: ${e.note}` : ''}`, width), color: 'magenta', dim: true });
+    } else if (e.type === 'highlight') lines.push({ text: truncate(`  ◎ highlighted ${e.nodeIds.length} node(s)${e.note ? `: ${e.note}` : ''}`, width), color: THEME.io, dim: true });
     else if (e.type === 'edit_proposed') lines.push({ text: `  ✎ edit proposed for ${e.path} — review in the Edits tab (3)`, color: 'green' });
     else if (e.type === 'done') {
       if (e.error) lines.push({ text: `  ✗ ${e.error}`, color: 'red' });
@@ -68,6 +69,7 @@ function AgentTab({
   focus,
   clearFocus,
   onCommand,
+  openCommands,
 }: {
   client: NxClient;
   project: ProjectInfo;
@@ -79,6 +81,8 @@ function AgentTab({
   focus: GraphNode[];
   clearFocus(): void;
   onCommand(line: string): void;
+  /** `/` on an empty prompt opens the command palette */
+  openCommands(): void;
 }) {
   const [session, setSession] = useState<AgentSessionInfo>();
   const [events, setEvents] = useState<AgentEvent[]>([]);
@@ -136,7 +140,17 @@ function AgentTab({
     [client, project.id, provider, focus, clearFocus],
   );
 
-  const [input] = useLineInput(active, (v) => (v.startsWith('/') && v.trim() !== '/new' ? onCommand(v) : void send(v)));
+  const [input, , li] = useLineInput(
+    active,
+    (v) => (v.startsWith('/') && v.trim() !== '/new' ? onCommand(v) : void send(v)),
+    (inp, _key, cur) => {
+      if ((inp === '/' || inp === ':') && !cur.value) {
+        openCommands();
+        return true;
+      }
+      return false;
+    },
+  );
   useInput(
     (inp, key) => {
       if (key.escape && session?.status === 'running') void client.call('agent.interrupt', { sessionId: session.id });
@@ -160,24 +174,23 @@ function AgentTab({
   return (
     <Box flexDirection="column">
       <Text dimColor wrap="truncate">
-        {session ? truncate(session.title, width - 40) : 'new session'} · agent: <Text color="cyan">{provider ? PROVIDER_LABEL[provider] : '—'}</Text>
+        {session ? truncate(session.title, width - 40) : 'new session'} · agent: <Text color={THEME.accent}>{provider ? PROVIDER_LABEL[provider] : '—'}</Text>
         {status === 'running' ? <Text color="yellow"> · working… (Esc to interrupt)</Text> : status === 'error' ? <Text color="red"> · error</Text> : null}
       </Text>
       {lines.length ? (
         <Scroll lines={lines} height={bodyH} offset={offset} />
       ) : (
         <Box height={bodyH} flexDirection="column">
-          <Text dimColor>Ask about the code: "what happens when a request hits /api/login?", "where is the config loaded?",</Text>
-          <Text dimColor>"add input validation to createUser". Proposed changes show up in the Edits tab for approval.</Text>
-          <Text dimColor>Inspect a node in Explore and press a to give the agent context. Lines starting with / are commands.</Text>
+          <Text color={THEME.muted}>Ask about the code, e.g. "what happens when a request hits /api/login?"</Text>
+          <Text color={THEME.muted}>Proposed changes land in Edits for approval. / opens commands.</Text>
         </Box>
       )}
-      {focus.length ? <Text color="magenta" wrap="truncate">context: {focus.map((n) => `${KIND_GLYPH[n.kind]} ${n.name}`).join(', ')}</Text> : null}
+      {focus.length ? <Text color={THEME.io} wrap="truncate">context: {focus.map((n) => `${KIND_GLYPH[n.kind]} ${n.name}`).join(', ')}</Text> : null}
       {error ? <Text color="red" wrap="truncate">{error}</Text> : null}
-      <Box borderStyle="round" borderColor={active ? 'cyan' : 'gray'} paddingX={1}>
+      <Box borderStyle="round" borderColor={active ? THEME.accent : THEME.border} paddingX={1}>
         <Text wrap="truncate">
-          {input}
-          <Text inverse> </Text>
+          <Text color={THEME.accent}>› </Text>
+          <InputText value={input} cursor={li.cursor} active={active} placeholder="ask the agent…  (: or / for commands)" />
         </Text>
       </Box>
     </Box>
@@ -225,7 +238,7 @@ function EditsTab({ client, project, active, height, width }: { client: NxClient
   if (view && cur) {
     const lines = cur.diff.split('\n').map((l) => ({
       text: truncate(l, width - 2),
-      color: l.startsWith('+') && !l.startsWith('+++') ? 'green' : l.startsWith('-') && !l.startsWith('---') ? 'red' : l.startsWith('@@') ? 'cyan' : undefined,
+      color: l.startsWith('+') && !l.startsWith('+++') ? 'green' : l.startsWith('-') && !l.startsWith('---') ? 'red' : l.startsWith('@@') ? THEME.accent : undefined,
     }));
     return (
       <Box flexDirection="column">
@@ -233,7 +246,7 @@ function EditsTab({ client, project, active, height, width }: { client: NxClient
           {cur.path} <Text color={color(cur.status)}>[{cur.status}]</Text> — {cur.reason}
         </Text>
         <Scroll lines={lines} height={height - 3} offset={scroll} />
-        <Text dimColor>{msg ? <Text color="yellow">{msg} · </Text> : null}a approve · r reject · ↑↓ scroll · Esc back</Text>
+        <Hints msg={msg} items={[['a', 'approve'], ['r', 'reject'], ['↑↓', 'scroll'], ['Esc', 'back']]} />
       </Box>
     );
   }
@@ -242,15 +255,16 @@ function EditsTab({ client, project, active, height, width }: { client: NxClient
       <Box flexDirection="column" height={height - 1}>
         {edits.length ? (
           edits.slice(0, height - 1).map((e, i) => (
-            <Text key={e.id} inverse={i === sel} wrap="truncate">
-              <Text color={color(e.status)}>{e.status.padEnd(9)}</Text> {e.path} <Text dimColor>— {e.reason}</Text>
+            <Text key={e.id} backgroundColor={i === sel ? THEME.sel : undefined} wrap="truncate">
+              <Text color={i === sel ? THEME.accent : THEME.border}>{i === sel ? '▸ ' : '  '}</Text>
+              <Text color={color(e.status)}>{e.status.padEnd(9)}</Text> {e.path} <Text color={THEME.muted}>— {e.reason}</Text>
             </Text>
           ))
         ) : (
-          <Text dimColor>No edits. Changes an AI agent proposes appear here for you to approve or reject.</Text>
+          <Text color={THEME.muted}>No edits. Agent changes appear here to approve or reject.</Text>
         )}
       </Box>
-      <Text dimColor>{msg ? <Text color="yellow">{msg} · </Text> : null}↑↓ select · Enter view diff · a approve · r reject</Text>
+      <Hints msg={msg} items={[['↑↓', 'select'], ['Enter', 'diff'], ['a', 'approve'], ['r', 'reject']]} />
     </Box>
   );
 }
@@ -302,12 +316,11 @@ function ContainerTab({ client, project, active, height, width }: { client: NxCl
   if (project.settings.mode !== 'container') {
     return (
       <Box flexDirection="column">
-        <Text>This project is in IDE mode: flocode maps and explains the code, nothing runs.</Text>
-        <Text dimColor>Container mode gives the project its own Docker/Podman container (project mounted at /workspace),</Text>
-        <Text dimColor>runs the app there with its ports published, and lets agents run tests and commands inside it.</Text>
-        <Text dimColor>Configure image/setup/run/ports in .flocode.json. Runtime: {st?.runtime ?? 'not found'}.</Text>
+        <Text>IDE mode: nothing runs.</Text>
+        <Text color={THEME.muted}>Container mode runs the app in Docker/Podman (project at /workspace) and lets agents run tests there.</Text>
+        <Text color={THEME.muted}>Configure in .flocode.json · runtime: {st?.runtime ?? 'not found'}</Text>
         <Text> </Text>
-        <Text color="cyan">c — switch to container mode</Text>
+        <Hints items={[['c', 'switch to container mode']]} />
         {msg ? <Text color="yellow">{msg}</Text> : null}
       </Box>
     );
@@ -326,9 +339,9 @@ function ContainerTab({ client, project, active, height, width }: { client: NxCl
       </Text>
       <Text wrap="truncate">ports: {st?.ports.length ? st.ports.map((p) => `${p.container} → http://127.0.0.1:${p.host}`).join('  ') : '—'}</Text>
       {st?.error ? <Text color="red">{st.error}</Text> : null}
-      <Text dimColor>── app log ──</Text>
+      <Text color={THEME.border}>── app log ──</Text>
       <Scroll lines={logLines} height={Math.max(1, height - 8)} offset={0} />
-      <Text dimColor>{msg ? <Text color="yellow">{msg} · </Text> : null}s start · x stop · r run app · k stop app · i IDE mode</Text>
+      <Hints msg={msg} items={[['s', 'start'], ['x', 'stop'], ['r', 'run app'], ['k', 'stop app'], ['i', 'IDE mode']]} />
     </Box>
   );
 }
@@ -347,6 +360,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
   const [focus, setFocus] = useState<GraphNode[]>([]);
   const [pending, setPending] = useState(0);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [history, setHistory] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ title: string; lines: string[]; color?: string }>();
   const [request, setRequest] = useState<ExploreRequest>();
   const ctx = useRef<ExploreContext>({});
@@ -388,7 +402,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
         if (conn.tunnelHint) lines.push('', 'This machine is remote. On your laptop, first run:', `  ${conn.tunnelHint}`, 'or connect in one step from the laptop:  flocode connect <this-host> <dir>');
         else if (conn.remote) lines.push(`(reaches ${conn.remote.host} through the SSH tunnel)`);
         lines.push('', 'Click (or Ctrl/Cmd+click) to open. The link works once, for 10 minutes.');
-        say(c.nodeName ? `web graph · ${c.nodeName}${c.flow ? ` · flow ${c.flow}` : ''}` : 'web graph', lines, 'cyan');
+        say(c.nodeName ? `web graph · ${c.nodeName}${c.flow ? ` · flow ${c.flow}` : ''}` : 'web graph', lines, THEME.accent);
       } catch (e) {
         say('web', [(e as Error).message], 'red');
       }
@@ -467,7 +481,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
                 '/web links then work on your laptop. Or just ssh in and run flocode there.',
               ]);
         case 'help':
-          return say('commands (Ctrl+K)', COMMAND_HELP);
+          return say('commands  (/ or Ctrl+K opens the palette)', COMMAND_HELP);
         case 'quit':
           return exit();
         default:
@@ -477,52 +491,56 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
     [client, ai, mcp, conn, web, exit],
   );
 
-  const [cmd, setCmd] = useLineInput(cmdOpen, (v) => {
+  const openCommands = useCallback(() => {
+    setNotice(undefined);
+    setCmdOpen(true);
+  }, []);
+  const runFromPalette = (line: string) => {
     setCmdOpen(false);
-    void runCommand(v.startsWith('/') ? v : `/${v}`);
-  });
+    const l = line.startsWith('/') ? line : `/${line}`;
+    // keep what people typed (not resolved node ids) in the history
+    if (!/\s\S*:\S/.test(l)) setHistory((h) => [...h.filter((x) => x !== l), l].slice(-20));
+    void runCommand(l);
+  };
 
   useInput((input, key) => {
     if (key.ctrl && input === 'c') return exit();
-    if (cmdOpen) {
-      if (key.escape) {
-        setCmdOpen(false);
-        setCmd('');
-      }
-      return;
-    }
-    if (key.ctrl && input === 'k') {
-      setNotice(undefined);
-      return setCmdOpen(true);
-    }
+    if (cmdOpen) return;
+    if (key.ctrl && input === 'k') return openCommands();
+    // `/` or `:` open commands wherever they aren't being typed into a field
+    const typing = tab === 'agent' || (tab === 'explore' && !ctx.current.nodeId);
+    if ((input === '/' || input === ':') && !typing) return openCommands();
     if (notice && key.escape) return setNotice(undefined);
     if (key.tab) setTab((t) => tabs[(tabs.indexOf(t) + (key.shift ? tabs.length - 1 : 1)) % tabs.length]);
     else if (key.meta && /^[1-9]$/.test(input) && tabs[Number(input) - 1]) setTab(tabs[Number(input) - 1]);
     else if (key.ctrl && input === 'o') setTab('explore');
   });
 
-  if (!project || !ai) return <Text>connecting…</Text>;
+  if (!project || !ai) return <Text color={THEME.muted}>connecting…</Text>;
   const noticeLines = notice ? notice.lines.flatMap((l) => (l.startsWith('http') ? [l] : wrap(l, cols - 4))).slice(0, 14) : [];
-  const bodyH = Math.max(6, rows - 2 - (cmdOpen ? 1 : 0) - (notice ? noticeLines.length + 3 : 0));
+  const palRows = Math.max(3, Math.min(8, rows - 14));
+  const bodyH = Math.max(6, rows - 2 - (cmdOpen ? paletteHeight(palRows) : 0) - (notice ? noticeLines.length + 3 : 0));
   const where = conn.remote ? `⇄ ${conn.remote.host}` : conn.tunnelHint ? '⇄ remote (ssh)' : 'local';
   const aiLabel = ai.locked ? 'AI locked off' : ai.active ? `AI ${ai.defaultProvider ? PROVIDER_LABEL[ai.defaultProvider] : 'on'}` : ai.providers.length ? 'AI off' : 'no AI';
   const mcpLabel = mcp?.locked || !mcp?.enabled ? 'MCP off' : 'MCP on';
   return (
-    <Box flexDirection="column" height={rows} width={cols}>
+    <Box flexDirection="column" height={rows} width={cols} backgroundColor={THEME.bg}>
       <Box justifyContent="space-between">
         <Text wrap="truncate">
-          <Text bold color="cyan">
-            flocode
-          </Text>{' '}
-          {project.name} <Text dimColor>[{project.settings.mode}]</Text>
-          {project.indexing ? <Text color="yellow"> indexing…</Text> : null}
+          <Text bold color={THEME.accent}>
+            ◆ flocode
+          </Text>
+          <Text color={THEME.border}> │ </Text>
+          <Text bold>{project.name}</Text>
+          {project.settings.mode === 'container' ? <Text color={THEME.io}> container</Text> : null}
+          {project.indexing ? <Text color={THEME.warn}> indexing…</Text> : null}
         </Text>
         <Text>
           {tabs.map((t, i) => (
-            <Text key={t} inverse={t === tab} color={t === tab ? 'cyan' : undefined}>
+            <Text key={t} backgroundColor={t === tab ? THEME.sel : undefined} color={t === tab ? 'white' : THEME.muted} bold={t === tab}>
               {' '}
-              {i + 1} {t}
-              {t === 'edits' && pending ? ` (${pending})` : ''}{' '}
+              <Text color={t === tab ? THEME.accent : THEME.border}>{i + 1}</Text> {t}
+              {t === 'edits' && pending ? <Text color={THEME.warn}> {pending}</Text> : ''}{' '}
             </Text>
           ))}
         </Text>
@@ -541,6 +559,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
               focus={focus}
               clearFocus={() => setFocus([])}
               onCommand={(l) => void runCommand(l)}
+              openCommands={openCommands}
             />
           </Box>
         ) : null}
@@ -555,6 +574,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
             request={request}
             onContext={onContext}
             onWeb={(c) => void web(c)}
+            openCommands={openCommands}
             onAsk={(n) => {
               setFocus((f) => (f.some((x) => x.id === n.id) ? f : [...f, n]));
               setTab('agent');
@@ -565,37 +585,46 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
         {tab === 'container' ? <ContainerTab client={client} project={project} active={!cmdOpen} height={bodyH} width={cols} /> : null}
       </Box>
       {notice ? (
-        <Box borderStyle="round" borderColor={notice.color ?? 'gray'} flexDirection="column" paddingX={1}>
+        <Box borderStyle="round" borderColor={notice.color ?? THEME.border} flexDirection="column" paddingX={1}>
           <Text bold color={notice.color}>
-            {notice.title} <Text dimColor>(Esc to close)</Text>
+            {notice.title} <Text color={THEME.muted}>· Esc to close</Text>
           </Text>
           {noticeLines.map((l, i) => (
-            <Text key={i} color={l.startsWith('http') ? 'cyan' : undefined} underline={l.startsWith('http')}>
+            <Text key={i} color={l.startsWith('http') ? THEME.accent : undefined} underline={l.startsWith('http')}>
               {l || ' '}
             </Text>
           ))}
         </Box>
       ) : null}
-      {cmdOpen ? (
-        <Text>
-          <Text color="cyan">› /</Text>
-          {cmd.replace(/^\//, '')}
-          <Text inverse> </Text>
-          <Text dimColor>   Enter run · Esc cancel · /help</Text>
-        </Text>
-      ) : null}
+      {cmdOpen ? <CommandBar client={client} projectId={projectId} width={cols} rows={palRows} history={history} onRun={runFromPalette} onClose={() => setCmdOpen(false)} /> : null}
       <Box justifyContent="space-between">
         <Text wrap="truncate">
-          <Text inverse color={conn.remote || conn.tunnelHint ? 'magenta' : undefined}> {where} </Text>
-          <Text inverse color={ai.active ? 'green' : undefined}> {aiLabel} </Text>
-          <Text inverse color={mcpLabel === 'MCP on' ? 'blue' : undefined}> {mcpLabel} </Text>
-          {pending ? <Text inverse color="yellow"> {pending} edit{pending === 1 ? '' : 's'} to review </Text> : null}
-          {!online ? <Text inverse color="red"> disconnected </Text> : null}
+          <Pill color={conn.remote || conn.tunnelHint ? THEME.io : THEME.muted}>{where}</Pill>
+          <Pill color={ai.active ? THEME.ok : THEME.muted}>{aiLabel}</Pill>
+          <Pill color={mcpLabel === 'MCP on' ? THEME.accent : THEME.muted}>{mcpLabel}</Pill>
+          {pending ? <Pill color={THEME.warn}>{`${pending} edit${pending === 1 ? '' : 's'} to review`}</Pill> : null}
+          {!online ? <Pill color={THEME.err}>disconnected</Pill> : null}
         </Text>
-        <Text dimColor wrap="truncate">
-          Ctrl+K commands · w web · Tab views · Ctrl+C quit
-        </Text>
+        <Hints
+          items={[
+            [':', 'commands'],
+            ['w', 'web'],
+            ['Tab', 'views'],
+            ['^C', 'quit'],
+          ]}
+        />
       </Box>
     </Box>
+  );
+}
+
+/** a status-bar item: coloured dot and label on a quiet panel */
+function Pill({ color, children }: { color: string; children: string }) {
+  return (
+    <Text backgroundColor={THEME.panel}>
+      {' '}
+      <Text color={color}>●</Text> <Text color={color === THEME.muted ? THEME.muted : 'white'}>{children}</Text>{' '}
+      <Text backgroundColor={THEME.bg}> </Text>
+    </Text>
   );
 }

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PROVIDER_LABEL } from '@flocode/protocol';
+import { Logo } from '../Logo';
 import { client, openProject, setError, useStore } from '../store';
 
 export function TopBar() {
@@ -25,13 +26,8 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden>
-          <circle cx="9" cy="16" r="4" fill="#59c2ff" />
-          <circle cx="23" cy="9" r="4" fill="#c792ea" />
-          <circle cx="23" cy="23" r="4" fill="#f78c6c" />
-          <path d="M12.5 14.5 19.5 10.5M12.5 17.5 19.5 21.5" stroke="#8899aa" strokeWidth="2" />
-        </svg>
-        flocode
+        <Logo size={22} animated={!!project?.indexing} />
+        <span>flocode</span>
       </div>
       {adding ? (
         <form
@@ -61,17 +57,16 @@ export function TopBar() {
           </select>
           {project ? (
             <>
-              <span className={`mode-badge ${project.settings.mode}`}>{project.settings.mode === 'container' ? 'container' : 'IDE'}</span>
-              <span className="muted small root" title={project.root}>
-                {project.root}
-              </span>
-              <span className="muted small">
-                {project.indexing ? (
-                  <span className="indexing">indexing…</span>
-                ) : project.stats ? (
-                  `${project.stats.files} files · ${project.stats.nodes} nodes · ${project.stats.edges} links`
-                ) : null}
-              </span>
+              {project.settings.mode === 'container' ? <span className="mode-badge container">container</span> : null}
+              {project.indexing ? (
+                <span className="stat-chip indexing">
+                  <span className="loader xs" /> indexing
+                </span>
+              ) : project.stats ? (
+                <span className="stat-chip" title={`${project.root}\n${project.stats.files} files · ${project.stats.nodes} nodes · ${project.stats.edges} links`}>
+                  <b>{project.stats.files}</b> files <i /> <b>{project.stats.nodes}</b> nodes
+                </span>
+              ) : null}
             </>
           ) : null}
         </>
@@ -80,7 +75,7 @@ export function TopBar() {
       {ai ? <AiSwitch /> : null}
       <span className={`conn ${conn}`} title={`daemon ${conn}`}>
         <i />
-        {conn === 'open' ? 'live' : conn}
+        {conn === 'open' ? '' : conn}
       </span>
     </header>
   );

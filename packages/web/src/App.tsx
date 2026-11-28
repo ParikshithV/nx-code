@@ -3,11 +3,14 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { AgentPanel } from './components/AgentPanel';
 import { AiSetup } from './components/AiSetup';
 import { EditsPanel } from './components/EditsPanel';
+import { CodeView, FileTabs } from './components/CodeView';
 import { GraphCanvas } from './components/GraphCanvas';
 import { Inspector } from './components/Inspector';
 import { RunPanel } from './components/RunPanel';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { Icon } from './icons';
+import { Logo } from './Logo';
 import { boot, select, setError, setFocus, useStore, type RightTab } from './store';
 
 const TABS: { id: RightTab; label: string }[] = [
@@ -26,6 +29,8 @@ export function App() {
   const conn = useStore((s) => s.conn);
   const aiOn = useStore((s) => !!s.ai?.active);
   const showAiSetup = useStore((s) => s.showAiSetup);
+  const centerView = useStore((s) => s.centerView);
+  const openFiles = useStore((s) => s.openFiles.length);
   // without AI there is no agent tab: the IDE is fully deterministic
   const tabs = TABS.filter((t) => aiOn || t.id !== 'agent');
 
@@ -46,23 +51,41 @@ export function App() {
       <TopBar />
       {showAiSetup ? <AiSetup /> : null}
       {error ? (
-        <div className="banner" onClick={() => setError(undefined)}>
-          {error} <span className="muted">(click to dismiss)</span>
+        <div className="banner" onClick={() => setError(undefined)} title="Dismiss">
+          <span>{error}</span>
+          <Icon name="x" size={13} />
         </div>
       ) : null}
       {!hasProject && conn === 'open' ? (
-        <div className="panel-empty center">
-          <h3>No projects yet</h3>
-          <p>
-            Run <code>flocode</code> inside a project directory, or pick "Open another project…" above.
-          </p>
+        <div className="empty-state">
+          <Logo size={48} />
+          <b>No project open</b>
+          <span>
+            Run <code>flo</code> in a project folder, or open one from the menu above.
+          </span>
         </div>
       ) : (
         <div className="main">
           <Sidebar />
-          <ReactFlowProvider>
-            <GraphCanvas />
-          </ReactFlowProvider>
+          <section className="center">
+            <div className="center-head">
+            <nav className="view-switch seg">
+              <button className={centerView === 'map' ? 'on' : ''} onClick={() => useStore.setState({ centerView: 'map' })}>
+                <Icon name="map" size={14} /> Map
+              </button>
+              <button className={centerView === 'code' ? 'on' : ''} onClick={() => useStore.setState({ centerView: 'code' })}>
+                <Icon name="code" size={14} /> Code{openFiles ? <span className="count">{openFiles}</span> : null}
+              </button>
+            </nav>
+            {centerView === 'code' ? <FileTabs /> : null}
+            </div>
+            <div className="center-body" style={{ display: centerView === 'map' ? 'flex' : 'none' }}>
+              <ReactFlowProvider>
+                <GraphCanvas />
+              </ReactFlowProvider>
+            </div>
+            {centerView === 'code' ? <CodeView /> : null}
+          </section>
           <section className="right">
             <nav className="tabs">
               {tabs.map((t) => (

@@ -1,8 +1,10 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
-import { KIND_GLYPH, truncate } from '@flocode/protocol';
+import { Background, BackgroundVariant, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
+import { truncate } from '@flocode/protocol';
 import { EDGE_COLOR, KIND_COLOR, computeView, dominantKind, layout, type ViewEdge, type ViewNode } from '../graphView';
-import { select, setFocus, toggleExpand, useStore, expandToLevel } from '../store';
+import { Icon } from '../icons';
+import { Logo } from '../Logo';
+import { expandToLevel, select, setFocus, toggleExpand, useStore } from '../store';
 
 type NxNodeData = {
   view: ViewNode;
@@ -13,34 +15,54 @@ type NxNodeData = {
 };
 type NxNode = Node<NxNodeData, 'nx'>;
 
+const BOUNDARY = new Set(['route', 'table', 'env', 'external']);
+
+function subtitle(view: ViewNode): string {
+  const n = view.node;
+  if (n.meta?.group) return 'click to expand';
+  if (n.kind === 'dir') return `${view.childCount} item${view.childCount === 1 ? '' : 's'}`;
+  if (n.kind === 'file') return n.file?.split('/').slice(0, -1).join('/') || './';
+  if (n.file) return `${n.file.split('/').pop()}:${n.startLine}`;
+  return n.kind;
+}
+
 const NxNodeView = memo(function NxNodeView({ data }: NodeProps<NxNode>) {
   const { view, selected, dim, glow, runtime } = data;
   const n = view.node;
-  const color = KIND_COLOR[n.kind];
-  const sub = n.meta?.group
-    ? 'double-click to show'
-    : n.kind === 'dir'
-      ? `${view.childCount} entries`
-      : n.kind === 'file'
-        ? n.file?.split('/').slice(0, -1).join('/') || n.lang
-        : n.kind === 'route'
-          ? ((n.meta?.methods as string[] | undefined)?.join(' ') || 'route')
-          : n.file
-            ? `${n.file.split('/').pop()}:${n.startLine}`
-            : n.kind;
+  const group = !!n.meta?.group;
+  const methods = n.kind === 'route' ? ((n.meta?.methods as string[] | undefined) ?? []) : [];
+  const cls = [
+    'nx-node',
+    `kind-${n.kind}`,
+    BOUNDARY.has(n.kind) ? 'boundary' : '',
+    group ? 'group' : '',
+    view.expandable && !group ? 'container' : '',
+    selected ? 'selected' : '',
+    dim ? 'dim' : '',
+    glow ? 'glow' : '',
+    n.test ? 'test' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div
-      className={`nx-node kind-${n.kind}${selected ? ' selected' : ''}${dim ? ' dim' : ''}${glow ? ' glow' : ''}${n.test ? ' test' : ''}`}
-      style={{ width: view.width, height: view.height, ['--kc' as string]: color }}
-      title={n.signature ? `${n.name}${n.signature}` : n.name}
-    >
+    <div className={cls} style={{ width: view.width, height: view.height, ['--kc' as string]: KIND_COLOR[n.kind] }} title={n.signature ? `${n.name}${n.signature}` : n.name}>
       <Handle type="target" position={Position.Left} className="nx-handle" />
-      <span className="glyph">{KIND_GLYPH[n.kind]}</span>
+      <span className="tile">
+        <Icon name={n.kind} size={15} />
+      </span>
       <div className="txt">
         <div className="name">{n.name}</div>
-        <div className="sub">{sub}</div>
+        <div className="sub">
+          {methods.length ? methods.slice(0, 3).map((m) => <b key={m} className={`verb v-${m.toLowerCase()}`}>{m}</b>) : null}
+          <span>{methods.length ? '' : subtitle(view)}</span>
+        </div>
       </div>
-      {view.expandable ? <span className="exp">{view.expanded ? '−' : '+'}</span> : null}
+      {view.expandable ? (
+        <span className="exp" title={view.expanded ? 'Collapse' : `Open (${view.childCount})`}>
+          {view.expanded ? <Icon name="minus" size={11} /> : <span className="cnt">{view.childCount}</span>}
+        </span>
+      ) : null}
+      {n.test ? <span className="flag">test</span> : null}
       {runtime ? (
         <span className={`rt${runtime.errors ? ' err' : ''}`} title={`${runtime.count} calls · ${runtime.errors} errors · avg ${runtime.avgMs.toFixed(1)}ms`}>
           {runtime.count > 999 ? `${(runtime.count / 1000).toFixed(1)}k` : runtime.count}
@@ -59,12 +81,13 @@ export function GraphCanvas() {
   const focus = useStore((s) => s.focus);
   const showTests = useStore((s) => s.showTests);
   const showImports = useStore((s) => s.showImports);
+  const showRuntime = useStore((s) => s.showRuntime);
   const selectedId = useStore((s) => s.selectedId);
   const runtime = useStore((s) => s.runtime);
-  const showRuntime = useStore((s) => s.showRuntime);
   const fitTick = useStore((s) => s.fitTick);
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
   const [hoverEdge, setHoverEdge] = useState<string>();
+  const [hoverNode, setHoverNode] = useState<string>();
   const rf = useReactFlow();
 
   const view = useMemo(() => (graph ? computeView(graph, { expanded, focus, showTests, showImports }) : undefined), [graph, expanded, focus, showTests, showImports]);
@@ -77,12 +100,12 @@ export function GraphCanvas() {
         // never leave the canvas unplaced: fall back to a plain grid
         console.error('layout failed', e);
         const cols = Math.max(1, Math.ceil(Math.sqrt(view.nodes.length)));
-        return new Map(view.nodes.map((n, i) => [n.id, { x: (i % cols) * 260, y: Math.floor(i / cols) * 90 }]));
+        return new Map(view.nodes.map((n, i) => [n.id, { x: (i % cols) * 280, y: Math.floor(i / cols) * 96 }]));
       })
       .then((p) => {
         if (cancelled) return;
         setPositions(p);
-        requestAnimationFrame(() => rf.fitView({ padding: 0.12, duration: 300, maxZoom: 1.2 }));
+        requestAnimationFrame(() => rf.fitView({ padding: 0.14, duration: 350, maxZoom: 1.15 }));
       });
     return () => {
       cancelled = true;
@@ -90,19 +113,21 @@ export function GraphCanvas() {
   }, [view, rf]);
 
   useEffect(() => {
-    if (fitTick) requestAnimationFrame(() => rf.fitView({ padding: 0.12, duration: 300, maxZoom: 1.2 }));
+    if (fitTick) requestAnimationFrame(() => rf.fitView({ padding: 0.14, duration: 350, maxZoom: 1.15 }));
   }, [fitTick, rf]);
 
-  // selection neighbourhood for dimming
+  // neighbourhood of the selected (or hovered) node, for dimming the rest
+  const anchor = hoverNode ?? selectedId;
   const near = useMemo(() => {
-    if (!view || !selectedId || focus) return undefined;
-    const s = new Set([selectedId]);
+    if (!view || !anchor || focus) return undefined;
+    if (!view.nodes.some((n) => n.id === anchor)) return undefined;
+    const s = new Set([anchor]);
     for (const e of view.edges) {
-      if (e.from === selectedId) s.add(e.to);
-      if (e.to === selectedId) s.add(e.from);
+      if (e.from === anchor) s.add(e.to);
+      if (e.to === anchor) s.add(e.from);
     }
     return s;
-  }, [view, selectedId, focus]);
+  }, [view, anchor, focus]);
 
   const highlight = focus?.kind === 'highlight' ? new Set(focus.nodeIds) : undefined;
 
@@ -134,36 +159,48 @@ export function GraphCanvas() {
     () =>
       (view?.edges ?? []).map((e: ViewEdge) => {
         const kind = dominantKind(e.kinds);
-        const color = EDGE_COLOR[kind];
-        const active = hoverEdge === e.id || (!!selectedId && (e.from === selectedId || e.to === selectedId));
-        const dim = !!near && !(near.has(e.from) && near.has(e.to));
+        const touches = !!anchor && (e.from === anchor || e.to === anchor);
+        const active = hoverEdge === e.id || touches;
+        const dim = !!near && !touches;
+        const color = active && kind === 'calls' ? '#9aa6a3' : EDGE_COLOR[kind];
         const live = showRuntime ? runtimeEdges.get(e.id) : undefined;
-        const label = active ? edgeLabel(e) : undefined;
         return {
           id: e.id,
           source: e.from,
           target: e.to,
-          animated: !!live || kind === 'http',
-          label,
-          labelStyle: { fill: '#d6deeb', fontSize: 11 },
-          labelBgStyle: { fill: '#11161c', fillOpacity: 0.92 },
-          labelBgPadding: [6, 3] as [number, number],
+          type: 'smoothstep',
+          pathOptions: { borderRadius: 14, offset: 18 },
+          animated: !!live || kind === 'http' || kind === 'serves',
+          label: active && hoverEdge === e.id ? edgeLabel(e) : undefined,
+          labelStyle: { fill: '#f2f5f4', fontSize: 11, fontFamily: 'var(--mono)' },
+          labelBgStyle: { fill: '#131617', fillOpacity: 0.96, stroke: '#2e3438' },
+          labelBgPadding: [7, 4] as [number, number],
+          labelBgBorderRadius: 6,
+          interactionWidth: 14,
           style: {
             stroke: color,
-            strokeWidth: Math.min(4, 1 + Math.log2(e.count + (live ?? 0))) + (active ? 1 : 0),
-            strokeDasharray: e.minConfidence < 0.8 ? '5 4' : undefined,
-            opacity: dim ? 0.12 : active ? 1 : 0.7,
+            strokeWidth: Math.min(3, 1.1 + Math.log2(e.count + (live ?? 0)) * 0.5) + (active ? 0.6 : 0),
+            strokeDasharray: e.minConfidence < 0.8 ? '4 4' : undefined,
+            opacity: dim ? 0.07 : active ? 1 : 0.55,
+            transition: 'opacity .15s',
           },
-          markerEnd: { type: MarkerType.ArrowClosed, color, width: 16, height: 16 },
+          markerEnd: { type: MarkerType.ArrowClosed, color, width: 14, height: 14 },
           zIndex: active ? 10 : 0,
-        };
+        } as Edge;
       }),
-    [view, hoverEdge, selectedId, near, runtimeEdges, showRuntime],
+    [view, hoverEdge, anchor, near, runtimeEdges, showRuntime],
   );
 
   if (!graph) {
-    return <div className="canvas-empty">Indexing project… the graph appears as soon as the first pass finishes.</div>;
+    return (
+      <div className="canvas-empty">
+        <Logo size={44} animated />
+        <span>Indexing project…</span>
+      </div>
+    );
   }
+
+  const level = levelOf(expanded, graph.nodes);
 
   return (
     <div className="canvas">
@@ -171,12 +208,14 @@ export function GraphCanvas() {
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        onNodeClick={(_, n) => (n.id.startsWith('group:') ? toggleExpand(n.id) : void select(n.id))}
+        onNodeClick={(_, n) => (n.id.startsWith('group:') ? toggleExpand(n.id) : void select(n.id, { followCode: false }))}
         onNodeDoubleClick={(_, n) => {
           const v = (n.data as NxNodeData).view;
           if (focus) setFocus(undefined);
           if (v.expandable) toggleExpand(n.id);
         }}
+        onNodeMouseEnter={(_, n) => setHoverNode(n.id)}
+        onNodeMouseLeave={() => setHoverNode(undefined)}
         onEdgeMouseEnter={(_, e) => setHoverEdge(e.id)}
         onEdgeMouseLeave={() => setHoverEdge(undefined)}
         onPaneClick={() => void select(undefined)}
@@ -186,60 +225,117 @@ export function GraphCanvas() {
         onlyRenderVisibleElements
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={24} size={1} color="#1d242c" />
+        <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1f2426" />
         <Controls showInteractive={false} position="bottom-left" />
-        <MiniMap pannable zoomable nodeColor={(n) => KIND_COLOR[(n.data as NxNodeData).view.node.kind]} maskColor="rgba(10,13,17,0.75)" bgColor="#0d1116" position="bottom-right" />
+        <MiniMap
+          pannable
+          zoomable
+          nodeColor={(n) => KIND_COLOR[(n.data as NxNodeData).view.node.kind]}
+          nodeBorderRadius={6}
+          maskColor="rgba(8,9,10,0.7)"
+          bgColor="#0b0d0e"
+          position="bottom-right"
+          style={{ width: 170, height: 110 }}
+        />
       </ReactFlow>
+
       <div className="canvas-toolbar">
         {focus ? (
-          <>
-            <span className={`focus-pill ${focus.kind}`}>
-              {focus.kind === 'flow' ? '⇢' : '◎'} {focus.note ?? `${focus.nodeIds.length} nodes`}
-            </span>
-            <button onClick={() => setFocus(undefined)}>Back to map</button>
-          </>
+          <div className={`glass focus-pill ${focus.kind}`}>
+            <Icon name={focus.kind === 'flow' ? 'flow' : 'target'} size={14} />
+            <span>{focus.note ?? `${focus.nodeIds.length} nodes`}</span>
+            <span className="muted">{focus.nodeIds.length}</span>
+            <button className="ghost" onClick={() => setFocus(undefined)} title="Back to the full map (Esc)">
+              <Icon name="x" size={13} />
+            </button>
+          </div>
         ) : (
-          <>
-            <span className="muted">Zoom level</span>
-            <button onClick={() => expandToLevel('dirs')}>Folders</button>
-            <button onClick={() => expandToLevel('files')}>Files</button>
-            <button onClick={() => expandToLevel('symbols')}>Symbols</button>
-            <span className="muted hint">double-click a box to open or close it</span>
-          </>
+          <div className="glass seg" title="How deep to open the map. Double-click any box to open or close it.">
+            {(['dirs', 'files', 'symbols'] as const).map((l) => (
+              <button key={l} className={level === l ? 'on' : ''} onClick={() => expandToLevel(l)}>
+                <Icon name={l === 'dirs' ? 'dir' : l === 'files' ? 'file' : 'function'} size={13} />
+                {l === 'dirs' ? 'Folders' : l === 'files' ? 'Files' : 'Symbols'}
+              </button>
+            ))}
+          </div>
         )}
-        {view?.truncated ? <span className="warn">{view.truncated} least-connected nodes hidden — close some folders or trace a flow</span> : null}
+        <div className="glass toggles">
+          <Toggle on={showTests} label="Tests" icon="test" onClick={() => useStore.setState({ showTests: !showTests })} />
+          <Toggle on={showImports} label="Imports" icon="imports" onClick={() => useStore.setState({ showImports: !showImports })} />
+          <Toggle on={showRuntime} label="Live" icon="pulse" onClick={() => useStore.setState({ showRuntime: !showRuntime })} />
+        </div>
+        {view?.truncated ? (
+          <div className="glass warn-pill" title="The least-connected nodes are hidden. Close some folders or trace a flow.">
+            +{view.truncated} hidden
+          </div>
+        ) : null}
       </div>
       <Legend />
     </div>
   );
 }
 
+function Toggle({ on, label, icon, onClick }: { on: boolean; label: string; icon: string; onClick(): void }) {
+  return (
+    <button className={on ? 'on' : ''} onClick={onClick} aria-pressed={on} title={`${on ? 'Hide' : 'Show'} ${label.toLowerCase()}`}>
+      <Icon name={icon} size={13} />
+      {label}
+    </button>
+  );
+}
+
+/** Which zoom preset the current expansion matches, if any. */
+function levelOf(expanded: Set<string>, nodes: { id: string; kind: string }[]): 'dirs' | 'files' | 'symbols' | undefined {
+  let files = 0;
+  let filesOpen = 0;
+  let dirs = 0;
+  let dirsOpen = 0;
+  for (const n of nodes) {
+    if (n.kind === 'file') {
+      files++;
+      if (expanded.has(n.id)) filesOpen++;
+    } else if (n.kind === 'dir') {
+      dirs++;
+      if (expanded.has(n.id)) dirsOpen++;
+    }
+  }
+  if (files && filesOpen === files) return 'symbols';
+  if (dirs && dirsOpen === dirs && !filesOpen) return 'files';
+  if (!filesOpen && dirsOpen < dirs) return 'dirs';
+  return undefined;
+}
+
+const EDGE_WORD: Record<string, string> = { calls: 'calls', http: 'HTTP', serves: 'serves', queries: 'SQL', reads_env: 'env', external: 'API', imports: 'imports', annotated: 'link' };
+
 function edgeLabel(e: ViewEdge): string {
-  const kinds = e.kinds.filter((k) => k !== 'imports' || e.kinds.length === 1).join(' · ');
-  const data = e.labels[0] ? ` ${truncate(e.labels[0], 48)}` : '';
+  const kinds = e.kinds
+    .filter((k) => k !== 'imports' || e.kinds.length === 1)
+    .map((k) => EDGE_WORD[k] ?? k)
+    .join(' · ');
+  const data = e.labels[0] ? `  ${truncate(e.labels[0], 40)}` : '';
   return `${kinds}${e.count > 1 ? ` ×${e.count}` : ''}${data}`;
 }
 
 function Legend() {
   const items: [string, string][] = [
-    ['calls', EDGE_COLOR.calls],
-    ['http / serves', EDGE_COLOR.http],
-    ['queries', EDGE_COLOR.queries],
+    ['call', EDGE_COLOR.calls],
+    ['HTTP', EDGE_COLOR.http],
+    ['SQL', EDGE_COLOR.queries],
     ['env', EDGE_COLOR.reads_env],
-    ['external', EDGE_COLOR.external],
-    ['annotated', EDGE_COLOR.annotated],
+    ['API', EDGE_COLOR.external],
+    ['link', EDGE_COLOR.annotated],
   ];
   return (
-    <div className="legend">
+    <div className="legend glass">
       {items.map(([l, c]) => (
         <span key={l}>
           <i style={{ background: c }} />
           {l}
         </span>
       ))}
-      <span>
+      <span title="Resolved by name only; may be wrong">
         <i className="dashed" />
-        uncertain
+        guess
       </span>
     </div>
   );

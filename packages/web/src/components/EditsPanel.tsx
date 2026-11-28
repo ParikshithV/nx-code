@@ -22,7 +22,7 @@ export function EditsPanel() {
         {!list.length ? (
           <div className="panel-empty">
             <h3>{filter === 'pending' ? 'Nothing to review' : 'No edits yet'}</h3>
-            <p>Changes proposed by an AI agent show up here as diffs for you to apply or reject — agents can't write files on their own. You can always edit code yourself in the Inspector's Code tab.</p>
+            <p>Agent changes appear here as diffs to apply or reject.</p>
           </div>
         ) : null}
         {list.map((e) => (

@@ -38,8 +38,9 @@ export function dominantKind(kinds: EdgeKind[]): EdgeKind {
 }
 
 function sizeOf(n: GraphNode): { width: number; height: number } {
+  // icon tile + name (mono ~7.2px/char) + room for the expand chevron / badge
   const label = n.name.length;
-  return { width: Math.min(300, Math.max(130, label * 7.4 + 58)), height: 48 };
+  return { width: Math.round(Math.min(280, Math.max(150, label * 7.2 + 84))), height: 52 };
 }
 
 interface Opts {
@@ -164,8 +165,9 @@ export async function layout(allNodes: ViewNode[], edges: ViewEdge[]): Promise<M
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '90',
-      'elk.spacing.nodeNode': '22',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '110',
+      'elk.layered.spacing.edgeNodeBetweenLayers': '30',
+      'elk.spacing.nodeNode': '26',
       'elk.spacing.componentComponent': '60',
       'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
@@ -184,34 +186,46 @@ export async function layout(allNodes: ViewNode[], edges: ViewEdge[]): Promise<M
     maxY = Math.max(maxY, (c.y ?? 0) + (c.height ?? 0));
   }
   if (lonely.length) {
-    const colW = 230;
+    const colW = 260;
     const cols = Math.max(3, Math.floor(Math.max(maxX, 1200) / colW));
     const top = nodes.length ? maxY + 80 : 0;
-    lonely.forEach((n, i) => pos.set(n.id, { x: (i % cols) * colW, y: top + Math.floor(i / cols) * 64 }));
+    lonely.forEach((n, i) => pos.set(n.id, { x: (i % cols) * colW, y: top + Math.floor(i / cols) * 72 }));
   }
   return pos;
 }
 
 export const KIND_COLOR: Record<NodeKind, string> = {
-  dir: '#7f8ea3',
-  file: '#9aa7b8',
-  class: '#ffcb6b',
-  function: '#59c2ff',
-  method: '#82aaff',
-  route: '#c792ea',
-  table: '#f78c6c',
-  env: '#89ddff',
-  external: '#c3e88d',
+  dir: '#8c9794',
+  file: '#b3bcba',
+  class: '#fbbf24',
+  function: '#60a5fa',
+  method: '#818cf8',
+  route: '#a78bfa',
+  table: '#fb923c',
+  env: '#5eead4',
+  external: '#86d07a',
 };
 
 export const EDGE_COLOR: Record<EdgeKind, string> = {
-  http: '#c792ea',
-  serves: '#c792ea',
-  queries: '#f78c6c',
-  external: '#c3e88d',
-  reads_env: '#89ddff',
-  annotated: '#ffcb6b',
-  calls: '#6c7a8d',
-  imports: '#46505e',
-  contains: '#333a44',
+  http: '#a78bfa',
+  serves: '#a78bfa',
+  queries: '#fb923c',
+  external: '#86d07a',
+  reads_env: '#5eead4',
+  annotated: '#fbbf24',
+  calls: '#56615e',
+  imports: '#3a4240',
+  contains: '#2a3033',
+};
+
+export const KIND_LABEL: Record<NodeKind, string> = {
+  dir: 'folder',
+  file: 'file',
+  class: 'class',
+  function: 'function',
+  method: 'method',
+  route: 'route',
+  table: 'table',
+  env: 'env var',
+  external: 'service',
 };

@@ -1,5 +1,5 @@
 import { BOUNDARY_KINDS, KIND_GLYPH, truncate, type EdgeKind, type Flow, type NodeRef } from '@flocode/protocol';
-import type { Line } from './ui.js';
+import { THEME, type Line } from './ui.js';
 
 // ---------- command bar ----------
 
@@ -28,17 +28,46 @@ export function parseCommand(line: string): { name?: CommandName; raw: string; a
   return { name: ALIASES[raw], raw, args: parts.slice(1) };
 }
 
-export const COMMAND_HELP: string[] = [
-  '/search <text>         find functions, files, routes, tables, env vars   (/s)',
-  '/open <name|id>        inspect a node                                    (/o)',
-  '/trace [up] <name>     follow the flow down (or what leads up to it)     (/t)',
-  '/web                   link to the web graph, focused on what you see    (/w, or w)',
-  '/mcp [on|off]          use the graph from Claude Code / Codex',
-  '/ai [on|off]           the AI switch',
-  '/explore /edits /agent /container   switch view',
-  '/connect               how to work on a remote machine',
-  '/quit',
+export interface CommandSpec {
+  name: CommandName;
+  /** argument hint shown after the name */
+  args?: string;
+  desc: string;
+  /** what the argument completes to */
+  complete?: 'node' | string[];
+  short?: string;
+}
+
+/** The command palette's contents, in the order it lists them. */
+export const COMMANDS: CommandSpec[] = [
+  { name: 'search', args: '<text>', desc: 'find functions, files, routes, tables', complete: 'node', short: 's' },
+  { name: 'open', args: '<name>', desc: 'inspect a node', complete: 'node', short: 'o' },
+  { name: 'trace', args: '[up] <name>', desc: 'follow the flow (up: what leads here)', complete: 'node', short: 't' },
+  { name: 'web', desc: 'link to the web graph, focused here', short: 'w' },
+  { name: 'explore', desc: 'go to Explore' },
+  { name: 'edits', desc: 'review proposed edits', short: 'e' },
+  { name: 'agent', desc: 'chat with the agent (AI on)' },
+  { name: 'container', desc: 'run the app in a container' },
+  { name: 'ai', args: '[on|off]', desc: 'the AI switch', complete: ['on', 'off'] },
+  { name: 'mcp', args: '[on|off]', desc: 'let Claude Code / Codex use the graph', complete: ['on', 'off'] },
+  { name: 'connect', desc: 'work on a remote machine' },
+  { name: 'help', desc: 'list commands', short: '?' },
+  { name: 'quit', desc: 'exit flocode', short: 'q' },
 ];
+
+export const COMMAND_HELP: string[] = COMMANDS.map((c) => `/${`${c.name}${c.args ? ` ${c.args}` : ''}`.padEnd(22)} ${c.desc}${c.short ? `  (/${c.short})` : ''}`);
+
+/** Commands matching what has been typed for the command name (prefix first, then substring). */
+export function suggestCommands(typed: string): CommandSpec[] {
+  const t = typed.trim().replace(/^[/:]/, '').toLowerCase();
+  if (!t) return COMMANDS;
+  const exact = ALIASES[t];
+  const pre = COMMANDS.filter((c) => c.name.startsWith(t));
+  const sub = COMMANDS.filter((c) => !c.name.startsWith(t) && (c.name.includes(t) || c.desc.toLowerCase().includes(t)));
+  const list = [...pre, ...sub];
+  if (exact && !list.some((c) => c.name === exact)) list.unshift(COMMANDS.find((c) => c.name === exact)!);
+  return list;
+}
 
 // ---------- neighbourhood ----------
 
@@ -82,7 +111,7 @@ export function pipelineLines(flow: Flow, sel: number, width: number): { lines: 
     const indent = '';
     const mid = Math.floor(bw / 2);
     const selected = i === sel;
-    const color = selected ? 'cyan' : isBoundary(it.node) ? 'magenta' : undefined;
+    const color = selected ? THEME.accent : isBoundary(it.node) ? THEME.io : undefined;
     if (i > 0) {
       let parent = i - 1;
       while (parent > 0 && items[parent].depth >= it.depth) parent--;

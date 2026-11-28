@@ -55,6 +55,7 @@ async function redeemLink(code: string): Promise<string | undefined> {
 }
 
 export type RightTab = 'inspect' | 'agent' | 'edits' | 'run';
+export type CenterView = 'map' | 'code';
 
 export interface Focus {
   nodeIds: string[];
@@ -93,6 +94,13 @@ interface State {
   container?: ContainerStatus;
   /** bumps when the graph view should re-fit */
   fitTick: number;
+  /** center pane: the graph or the code reader */
+  centerView: CenterView;
+  /** file tabs in the code reader */
+  openFiles: string[];
+  activeFile?: string;
+  /** where the code reader should scroll to; tick re-triggers the same target */
+  codeTarget?: { line: number; endLine?: number; tick: number };
 }
 
 export const useStore = create<State>(() => ({
@@ -113,6 +121,8 @@ export const useStore = create<State>(() => ({
   events: [],
   agentContext: [],
   fitTick: 0,
+  centerView: 'map',
+  openFiles: [],
 }));
 
 const set = useStore.setState;
@@ -177,7 +187,7 @@ export async function boot() {
       focus: !ai.active && s.focus?.kind === 'highlight' ? undefined : s.focus,
     }));
     const sel = get().selectedId;
-    if (sel) void select(sel, { keepTab: true }); // summaries appear/disappear with AI
+    if (sel) void select(sel, { keepTab: true, followCode: false }); // summaries appear/disappear with AI
     void loadSessions();
   });
   client.on('container.updated', ({ projectId, status }) => projectId === get().projectId && set({ container: status }));
@@ -196,7 +206,7 @@ export async function boot() {
 export async function openProject(projectId: string) {
   localStorage.setItem('nx-project', projectId);
   history.replaceState(null, '', `${location.pathname}#project=${encodeURIComponent(projectId)}`);
-  set({ projectId, graph: undefined, byId: new Map(), selectedId: undefined, detail: undefined, focus: undefined, expanded: new Set(), events: [], sessionId: undefined });
+  set({ projectId, graph: undefined, byId: new Map(), selectedId: undefined, detail: undefined, focus: undefined, expanded: new Set(), events: [], sessionId: undefined, openFiles: [], activeFile: undefined, centerView: 'map' });
   await Promise.all([loadGraph(), loadEdits(), loadSessions(), loadRuntime(), client.call('container.status', { projectId }).then((c) => set({ container: c }), () => {})]);
 }
 
@@ -209,7 +219,7 @@ export async function loadGraph() {
     set({ graph, byId: new Map(graph.nodes.map((n) => [n.id, n])) });
     if (first) set({ expanded: defaultExpanded(graph) });
     const sel = get().selectedId;
-    if (sel && graph.nodes.some((n) => n.id === sel)) void select(sel, { keepTab: true });
+    if (sel && graph.nodes.some((n) => n.id === sel)) void select(sel, { keepTab: true, followCode: false });
     setError(undefined);
   } catch (e) {
     // 409 while the first index runs; index.updated will retry
@@ -272,10 +282,15 @@ export async function sendToAgent(text: string) {
   set({ agentContext: [] });
 }
 
-export async function select(nodeId: string | undefined, opts: { keepTab?: boolean; reveal?: boolean } = {}) {
+export async function select(nodeId: string | undefined, opts: { keepTab?: boolean; reveal?: boolean; followCode?: boolean } = {}) {
   if (!nodeId) return set({ selectedId: undefined, detail: undefined });
   set({ selectedId: nodeId, ...(opts.keepTab ? {} : { rightTab: 'inspect' as RightTab }) });
   if (opts.reveal) reveal([nodeId]);
+  // while reading code, picking a node elsewhere jumps the reader to it
+  if (opts.followCode !== false && get().centerView === 'code') {
+    const n = get().byId.get(nodeId);
+    if (n?.file && n.kind !== 'dir') openCode(n.file, n.kind === 'file' ? undefined : n.startLine, n.kind === 'file' ? undefined : n.endLine);
+  }
   const projectId = get().projectId!;
   try {
     const detail = await client.call('node.inspect', { projectId, nodeId });
@@ -337,7 +352,33 @@ export function expandToLevel(level: 'dirs' | 'files' | 'symbols') {
 }
 
 export function setFocus(f: Focus | undefined) {
-  set({ focus: f, fitTick: get().fitTick + 1 });
+  set({ focus: f, fitTick: get().fitTick + 1, ...(f ? { centerView: 'map' as CenterView } : {}) });
+}
+
+const MAX_TABS = 8;
+
+/** Open a file in the code reader (as a tab), optionally scrolled to a line range. */
+export function openCode(path: string, line?: number, endLine?: number) {
+  set((s) => {
+    let tabs = s.openFiles.includes(path) ? s.openFiles : [...s.openFiles, path];
+    if (tabs.length > MAX_TABS) tabs = tabs.slice(tabs.length - MAX_TABS); // drop the oldest; `path` is last
+    return { openFiles: tabs, activeFile: path, centerView: 'code', codeTarget: { line: line ?? 1, endLine, tick: (s.codeTarget?.tick ?? 0) + 1 } };
+  });
+}
+
+export function closeFile(path: string) {
+  set((s) => {
+    const i = s.openFiles.indexOf(path);
+    const tabs = s.openFiles.filter((t) => t !== path);
+    if (s.activeFile !== path) return { openFiles: tabs };
+    const next = tabs[Math.min(i, tabs.length - 1)];
+    return { openFiles: tabs, activeFile: next, centerView: next ? s.centerView : 'map' };
+  });
+}
+
+export function showOnMap(nodeId: string) {
+  set({ centerView: 'map', focus: undefined });
+  void select(nodeId, { reveal: true, keepTab: true, followCode: false });
 }
 
 /** Opened from the terminal: show the node (and its flow) the user was looking at there. */

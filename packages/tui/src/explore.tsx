@@ -14,7 +14,7 @@ import {
   type ProjectInfo,
   type ProviderId,
 } from '@flocode/protocol';
-import { Scroll, useLineInput, wrap, type Line } from './ui.js';
+import { Hints, InputText, Scroll, THEME, useLineInput, wrap, type Line } from './ui.js';
 import { pipelineLines, refRow, uniqueRefs } from './views.js';
 
 /** Commands from the command bar, delivered to Explore. */
@@ -40,6 +40,7 @@ export function ExploreTab({
   onAsk,
   onContext,
   onWeb,
+  openCommands,
 }: {
   client: NxClient;
   project: ProjectInfo;
@@ -52,6 +53,7 @@ export function ExploreTab({
   onAsk(n: GraphNode): void;
   onContext(c: ExploreContext): void;
   onWeb(c: ExploreContext): void;
+  openCommands(): void;
 }) {
   const [results, setResults] = useState<GraphNode[]>([]);
   const [sel, setSel] = useState(0);
@@ -67,7 +69,19 @@ export function ExploreTab({
   const callers = useMemo(() => uniqueRefs(detail?.callers ?? []), [detail]);
   const callees = useMemo(() => uniqueRefs(detail?.callees ?? []), [detail]);
 
-  const [query, setQuery] = useLineInput(active && !detail, () => {});
+  const [query, setQuery, li] = useLineInput(
+    active && !detail,
+    () => {},
+    (inp, key, cur) => {
+      // `:` on an empty search opens commands (search text may start with / for routes)
+      if (inp === ':' && !cur.value) {
+        openCommands();
+        return true;
+      }
+      // Enter is handled below (open the selected result)
+      return !!key.return;
+    },
+  );
   useEffect(() => {
     const t = setTimeout(() => {
       if (!query.trim()) return setResults([]);
@@ -194,14 +208,15 @@ export function ExploreTab({
     const offset = Math.max(0, Math.min(top - Math.floor(h / 3), lines.length - h));
     return (
       <Box flexDirection="column">
-        <Text bold color="cyan" wrap="truncate">
-          {flow.dir === 'down' ? 'what happens from' : 'what leads to'} {KIND_GLYPH[detail.node.kind]} {detail.node.name}
-          <Text dimColor> · {flow.data.steps.length} steps</Text>
+        <Text wrap="truncate">
+          <Text color={THEME.muted}>{flow.dir === 'down' ? 'flow from ' : 'what leads to '}</Text>
+          <Text bold color={THEME.accent}>
+            {KIND_GLYPH[detail.node.kind]} {detail.node.name}
+          </Text>
+          <Text color={THEME.muted}> · {flow.data.steps.length} steps</Text>
         </Text>
-        {flow.data.steps.length ? <Scroll lines={lines} height={h} offset={offset} /> : <Box height={h}><Text dimColor>{flow.dir === 'down' ? 'It leads nowhere else in the project.' : 'Nothing in the project leads here.'}</Text></Box>}
-        <Text dimColor wrap="truncate">
-          {msg ? <Text color="yellow">{msg} · </Text> : null}↑↓ step · Enter open · r reverse · w open in web · Esc back
-        </Text>
+        {flow.data.steps.length ? <Scroll lines={lines} height={h} offset={offset} /> : <Box height={h}><Text color={THEME.muted}>{flow.dir === 'down' ? 'It leads nowhere else in the project.' : 'Nothing in the project leads here.'}</Text></Box>}
+        <Hints msg={msg} items={[['↑↓', 'step'], ['Enter', 'open'], ['r', 'reverse'], ['w', 'web'], ['Esc', 'back']]} />
       </Box>
     );
   }
@@ -215,21 +230,21 @@ export function ExploreTab({
     const aiLines = detail.summary ? wrap(`${detail.summary.text} — ${PROVIDER_LABEL[detail.summary.provider as ProviderId] ?? detail.summary.provider}`, width - 2).slice(0, 4) : [];
     const lines: Line[] = [];
     const push = (text: string, o: Partial<Line> = {}) => wrap(text, width - 2).forEach((t) => lines.push({ text: t, ...o }));
-    if (detail.runtime) push(`runtime  ${detail.runtime.count} calls · ${detail.runtime.errors} errors · avg ${detail.runtime.avgMs.toFixed(1)}ms · p95 ${detail.runtime.p95Ms.toFixed(1)}ms`, { color: 'green' });
+    if (detail.runtime) push(`runtime  ${detail.runtime.count} calls · ${detail.runtime.errors} errors · avg ${detail.runtime.avgMs.toFixed(1)}ms · p95 ${detail.runtime.p95Ms.toFixed(1)}ms`, { color: THEME.ok });
     if (detail.children.length) {
-      push(`contains (${detail.children.length})`, { bold: true });
+      push(`contains (${detail.children.length})`, { bold: true, color: THEME.accent });
       detail.children.slice(0, 30).forEach((c) => push(`  ${refLabel(c)}`));
     }
     if (detail.tests.length) {
-      push(`tests that reach it (${detail.tests.length})`, { bold: true });
+      push(`tests (${detail.tests.length})`, { bold: true, color: THEME.accent });
       detail.tests.slice(0, 12).forEach((t) => push(`  ${refLabel(t)}`, { color: 'green' }));
     }
     if (detail.history.length) {
-      push('recent changes', { bold: true });
+      push('history', { bold: true, color: THEME.accent });
       detail.history.slice(0, 5).forEach((c) => push(`  ${c.hash} ${c.date} ${c.author}: ${c.subject}`, { dim: true }));
     }
     if (detail.source && n.kind !== 'dir') {
-      push('source', { bold: true });
+      push('source', { bold: true, color: THEME.accent });
       const start = n.kind === 'file' ? 1 : (n.startLine ?? 1);
       detail.source.split('\n').forEach((l, i) => lines.push({ text: truncate(`${String(start + i).padStart(5)}  ${l.replace(/\t/g, '  ')}`, width - 2) }));
     }
@@ -239,7 +254,7 @@ export function ExploreTab({
     return (
       <Box flexDirection="column">
         {stack.length > 1 ? (
-          <Text dimColor wrap="truncate">
+          <Text color={THEME.muted} wrap="truncate">
             {stack
               .slice(-5)
               .map((d) => d.node.name)
@@ -247,10 +262,10 @@ export function ExploreTab({
           </Text>
         ) : null}
         <Text wrap="truncate">
-          <Text bold color="cyan">
+          <Text bold color={THEME.accent}>
             {KIND_GLYPH[n.kind]} {n.name}
           </Text>
-          <Text dimColor>
+          <Text color={THEME.muted}>
             {'  '}
             {n.kind}
             {n.file ? `  ${n.file}${n.startLine && n.kind !== 'file' ? `:${n.startLine}-${n.endLine}` : ''}` : ''}
@@ -258,43 +273,54 @@ export function ExploreTab({
           </Text>
         </Text>
         {n.signature ? (
-          <Text dimColor wrap="truncate">
+          <Text color={THEME.muted} wrap="truncate">
             {n.signature}
           </Text>
         ) : null}
         <Box>
           <Neighbours title="comes in from" refs={callers} sel={selIn} focused={col === 'in'} width={colW} rows={rows} />
           <Box width={6} justifyContent="center" alignItems="center">
-            <Text dimColor>──▶</Text>
+            <Text color={THEME.border}>──▶</Text>
           </Box>
-          <Box borderStyle="round" borderColor="cyan" width={colW} height={rows + 3} flexDirection="column" paddingX={1}>
+          <Box borderStyle="round" borderColor={THEME.accent} width={colW} height={rows + 3} flexDirection="column" paddingX={1}>
             <Text bold wrap="truncate">
               {KIND_GLYPH[n.kind]} {n.name}
             </Text>
-            <Text dimColor wrap="truncate">
+            <Text color={THEME.muted} wrap="truncate">
               {n.file ? n.file.split('/').pop() : n.kind}
             </Text>
           </Box>
           <Box width={6} justifyContent="center" alignItems="center">
-            <Text dimColor>──▶</Text>
+            <Text color={THEME.border}>──▶</Text>
           </Box>
           <Neighbours title="goes out to" refs={callees} sel={selOut} focused={col === 'out'} width={colW} rows={rows} />
         </Box>
         {facts.map((l, i) => (
-          <Text key={i} wrap="truncate">
-            {i === 0 ? '• ' : '  '}
+          <Text key={i} wrap="truncate" color="#c9d1dc">
+            <Text color={THEME.accent}>{i === 0 ? '• ' : '  '}</Text>
             {l}
           </Text>
         ))}
         {aiLines.map((l, i) => (
-          <Text key={`ai${i}`} color="white" wrap="truncate">
+          <Text key={`ai${i}`} color={THEME.accent2} wrap="truncate">
             {l}
           </Text>
         ))}
         <Scroll lines={lines} height={restH} offset={scroll} />
-        <Text dimColor wrap="truncate">
-          {msg ? <Text color="yellow">{msg} · </Text> : null}←→ side · ↑↓ pick · Enter go · Esc back · f flow · u callers-flow · w open in web{ai ? ' · s explain · a ask agent' : ''} · PgUp/PgDn more
-        </Text>
+        <Hints
+          msg={msg}
+          items={[
+            ['←→', 'side'],
+            ['↑↓', 'pick'],
+            ['Enter', 'go'],
+            ['Esc', 'back'],
+            ['f', 'flow'],
+            ['u', 'callers'],
+            ['w', 'web'],
+            ...(ai ? ([['s', 'explain'], ['a', 'ask']] as [string, string][]) : []),
+            [':', 'commands'],
+          ]}
+        />
       </Box>
     );
   }
@@ -304,34 +330,41 @@ export function ExploreTab({
   const start = Math.max(0, sel - listH + 1);
   return (
     <Box flexDirection="column">
-      <Box borderStyle="round" borderColor={active ? 'cyan' : 'gray'} paddingX={1}>
-        <Text>
-          search: {query}
-          <Text inverse> </Text>
+      <Box borderStyle="round" borderColor={active ? THEME.accent : THEME.border} paddingX={1}>
+        <Text wrap="truncate">
+          <Text color={THEME.accent}>⌕ </Text>
+          <InputText value={query} cursor={li.cursor} active={active} placeholder="search functions, files, routes, tables…" />
         </Text>
       </Box>
       <Box flexDirection="column" height={listH}>
         {results.slice(start, start + listH).map((r, i) => (
-          <Text key={r.id} inverse={start + i === sel} wrap="truncate" color={r.kind === 'route' || r.kind === 'table' || r.kind === 'external' || r.kind === 'env' ? 'magenta' : undefined}>
+          <Text key={r.id} backgroundColor={start + i === sel ? THEME.sel : undefined} wrap="truncate" color={r.kind === 'route' || r.kind === 'table' || r.kind === 'external' || r.kind === 'env' ? THEME.io : undefined} bold={start + i === sel}>
+            <Text color={start + i === sel ? THEME.accent : THEME.border}>{start + i === sel ? '▸ ' : '  '}</Text>
             {refLabel(r)}
-            {r.signature ? <Text dimColor> {truncate(r.signature, 60)}</Text> : null}
+            {r.signature ? <Text color={THEME.muted} bold={false}> {truncate(r.signature, 60)}</Text> : null}
           </Text>
         ))}
         {!results.length ? (
           query ? (
-            <Text dimColor>no matches</Text>
+            <Text color={THEME.muted}>  no matches</Text>
           ) : (
-            <Box flexDirection="column">
-              <Text dimColor>Type a function, class, file, route (/api/…), table or env var name, then Enter.</Text>
-              <Text dimColor>Ctrl+K opens commands: /trace POST /login · /open UserService · /web</Text>
+            <Box flexDirection="column" paddingX={1}>
+              <Text color={THEME.muted}>Type a name, route (/api/…), table or env var.</Text>
+              <Text color={THEME.muted}>
+                <Text color="white" bold>:</Text> or <Text color="white" bold>Ctrl+K</Text> for commands, e.g. trace POST /login
+              </Text>
             </Box>
           )
         ) : null}
       </Box>
-      <Text dimColor wrap="truncate">
-        {msg ? <Text color="red">{msg} · </Text> : null}
-        {project.stats ? `${project.stats.files} files · ${project.stats.nodes} nodes · ${project.stats.edges} links · ` : ''}↑↓ select · Enter inspect
-      </Text>
+      <Box justifyContent="space-between">
+        <Hints msg={msg} msgColor={THEME.err} items={[['↑↓', 'select'], ['Enter', 'inspect'], [':', 'commands']]} />
+        {project.stats ? (
+          <Text color={THEME.muted}>
+            {project.stats.files} files · {project.stats.nodes} nodes
+          </Text>
+        ) : null}
+      </Box>
     </Box>
   );
 }
@@ -340,19 +373,19 @@ function Neighbours({ title, refs, sel, focused, width, rows }: { title: string;
   const start = Math.max(0, Math.min(sel - Math.floor(rows / 2), refs.length - rows));
   const shown = refs.slice(start, start + rows);
   return (
-    <Box borderStyle="round" borderColor={focused ? 'cyan' : 'gray'} width={width} height={rows + 3} flexDirection="column" paddingX={1}>
-      <Text dimColor wrap="truncate">
+    <Box borderStyle="round" borderColor={focused ? THEME.accent : THEME.border} width={width} height={rows + 3} flexDirection="column" paddingX={1}>
+      <Text color={THEME.muted} wrap="truncate">
         {title} ({refs.length}){start > 0 ? ' ↑' : ''}
         {start + rows < refs.length ? ' ↓' : ''}
       </Text>
       {shown.length ? (
         shown.map((r, i) => (
-          <Text key={r.id} inverse={focused && start + i === sel} color={!focused && start + i === sel ? 'cyan' : undefined} wrap="truncate">
+          <Text key={r.id} backgroundColor={focused && start + i === sel ? THEME.sel : undefined} color={start + i === sel ? (focused ? 'white' : THEME.accent) : undefined} bold={focused && start + i === sel} wrap="truncate">
             {refRow(r, width - 4)}
           </Text>
         ))
       ) : (
-        <Text dimColor>nothing</Text>
+        <Text color={THEME.muted}>nothing</Text>
       )}
     </Box>
   );
