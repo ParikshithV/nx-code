@@ -1,6 +1,6 @@
 {
   "name": "flocode",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Agent-first, flow-graph IDE: maps how code connects and how data moves, with a web app and a TUI companion.",
   "keywords": [
     "ide",
