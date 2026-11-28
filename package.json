@@ -1,17 +1,44 @@
 {
-  "name": "nx-code",
+  "name": "nxcode",
   "version": "0.1.0",
-  "type": "module",
   "description": "Agent-first, flow-graph IDE: maps how code connects and how data moves, with a web app and a TUI companion.",
+  "keywords": [
+    "ide",
+    "code-graph",
+    "agent",
+    "claude",
+    "codex",
+    "mcp",
+    "tree-sitter",
+    "visualization",
+    "tui"
+  ],
+  "homepage": "https://github.com/ParikshithV/nx-code#readme",
+  "bugs": {
+    "url": "https://github.com/ParikshithV/nx-code/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ParikshithV/nx-code.git"
+  },
+  "license": "MIT",
+  "author": "Parikshith V",
+  "type": "module",
+  "bin": {
+    "nx-code": "dist/cli.js",
+    "nxc": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "workspaces": [
     "packages/protocol",
     "packages/daemon",
     "packages/web",
     "packages/tui"
   ],
-  "bin": {
-    "nx-code": "dist/cli.js"
-  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -b packages/protocol packages/daemon packages/tui && npm run typecheck -w @nx-code/web",
@@ -19,14 +46,6 @@
     "dev:web": "npm run dev -w @nx-code/web",
     "start": "node --liftoff-only dist/cli.js serve",
     "prepack": "node scripts/build.mjs"
-  },
-  "engines": {
-    "node": ">=22.13"
-  },
-  "devDependencies": {
-    "@types/node": "^24.19.4",
-    "esbuild": "^0.28.2",
-    "typescript": "^5.9.3"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
@@ -40,21 +59,12 @@
     "ws": "^8.23.1",
     "zod": "^4.6.7"
   },
-  "files": [
-    "dist",
-    "README.md",
-    "LICENSE"
-  ],
-  "keywords": [
-    "ide",
-    "code-graph",
-    "agent",
-    "claude",
-    "codex",
-    "mcp",
-    "tree-sitter",
-    "visualization",
-    "tui"
-  ],
-  "license": "MIT"
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
 }

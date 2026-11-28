@@ -7,9 +7,9 @@ An IDE that shows how your code actually works. nx-code reads a codebase and dra
 **The terminal is the front door.** Run `nx-code` in any project and you get a terminal UI: search, a callers → node → callees view, flows as a pipeline of boxes, edit review, and the agent if AI is on. Press `w` and it prints a localhost link that opens the **web graph** right on what you were looking at. Your own agent (Claude Code, Codex…) can use the same graph through **MCP**, set up with one command. Everything runs in a local daemon next to the code, so it works the same on a remote machine: `nx-code connect user@host ~/project` from your laptop.
 
 ```
-npm i -g nx-code
+npm i -g nxcode
 cd my-project
-nx-code               # terminal UI for this directory
+nxc                   # terminal UI for this directory (alias of nx-code)
 nx-code mcp install   # give Claude Code / Codex the graph tools (once)
 ```
 
