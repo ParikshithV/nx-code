@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Box, Text } from 'ink';
 import { KIND_GLYPH, truncate, type GraphNode, type NxClient } from '@flocode/protocol';
-import { Hints, InputText, THEME, useLineInput } from './ui.js';
+import { BORDER, Hints, InputText, THEME, useLineInput } from './ui.js';
 import { COMMANDS, parseCommand, suggestCommands, type CommandSpec } from './views.js';
 
 type Item =
@@ -137,7 +137,7 @@ export function CommandBar({
   const w = width - 4;
 
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={THEME.accent} paddingX={1} height={paletteHeight(rows)} width={width}>
+    <Box flexDirection="column" borderStyle={BORDER} borderColor={THEME.accent} paddingX={1} height={paletteHeight(rows)} width={width}>
       <Text wrap="truncate">
         <Text color={THEME.accent} bold>
           {'› /'}

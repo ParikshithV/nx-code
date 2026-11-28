@@ -58,6 +58,27 @@ export const THEME = {
   io: '#a78bfa',
 } as const;
 
+/** ANSI: black background (256-colour 16 = #000000) and its reset */
+const BG_ON = '\x1b[48;5;16m';
+const BG_OFF = '\x1b[49m';
+const onBlack = (ch: string) => `${BG_ON}${ch}${BG_OFF}`;
+
+/**
+ * Rounded box border whose characters carry the black background themselves.
+ * Ink paints a Box's background only inside its border and draws the border with
+ * a foreground colour alone, so plain borders show the terminal's own background.
+ */
+export const BORDER = {
+  topLeft: onBlack('╭'),
+  top: onBlack('─'),
+  topRight: onBlack('╮'),
+  right: onBlack('│'),
+  bottomRight: onBlack('╯'),
+  bottom: onBlack('─'),
+  bottomLeft: onBlack('╰'),
+  left: onBlack('│'),
+};
+
 export interface LineInput {
   value: string;
   cursor: number;

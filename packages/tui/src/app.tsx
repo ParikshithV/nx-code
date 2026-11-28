@@ -18,7 +18,7 @@ import {
 } from '@flocode/protocol';
 import { ExploreTab, type ExploreContext, type ExploreRequest } from './explore.js';
 import { CommandBar, paletteHeight } from './command.js';
-import { Hints, InputText, Scroll, THEME, useLineInput, useSize, wrap } from './ui.js';
+import { BORDER, Hints, InputText, Scroll, THEME, useLineInput, useSize, wrap } from './ui.js';
 import { COMMAND_HELP, parseCommand } from './views.js';
 
 type Tab = 'explore' | 'agent' | 'edits' | 'container';
@@ -187,7 +187,7 @@ function AgentTab({
       )}
       {focus.length ? <Text color={THEME.io} wrap="truncate">context: {focus.map((n) => `${KIND_GLYPH[n.kind]} ${n.name}`).join(', ')}</Text> : null}
       {error ? <Text color="red" wrap="truncate">{error}</Text> : null}
-      <Box borderStyle="round" borderColor={active ? THEME.accent : THEME.border} paddingX={1}>
+      <Box borderStyle={BORDER} borderColor={active ? THEME.accent : THEME.border} paddingX={1}>
         <Text wrap="truncate">
           <Text color={THEME.accent}>› </Text>
           <InputText value={input} cursor={li.cursor} active={active} placeholder="ask the agent…  (: or / for commands)" />
@@ -585,7 +585,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
         {tab === 'container' ? <ContainerTab client={client} project={project} active={!cmdOpen} height={bodyH} width={cols} /> : null}
       </Box>
       {notice ? (
-        <Box borderStyle="round" borderColor={notice.color ?? THEME.border} flexDirection="column" paddingX={1}>
+        <Box borderStyle={BORDER} borderColor={notice.color ?? THEME.border} flexDirection="column" paddingX={1}>
           <Text bold color={notice.color}>
             {notice.title} <Text color={THEME.muted}>· Esc to close</Text>
           </Text>

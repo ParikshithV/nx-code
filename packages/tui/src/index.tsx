@@ -20,10 +20,18 @@ export { parseCommand, pipelineLines, COMMAND_HELP } from './views.js';
 export async function runTui(opts: TuiOptions): Promise<void> {
   const client = new NxClient({ url: opts.url.replace(/^http/, 'ws') + '/rpc', token: opts.token });
   await client.connect();
-  // alternate screen so the TUI doesn't scroll the user's terminal
-  process.stdout.write('\x1b[?1049h');
-  const restore = () => process.stdout.write('\x1b[?1049l');
+  // alternate screen so the TUI doesn't scroll the user's terminal, and a black default
+  // background (OSC 11) so cells Ink doesn't paint aren't the terminal theme's colour;
+  // OSC 111 puts the user's own background back. Terminals without OSC 11 ignore both.
+  process.stdout.write('\x1b[?1049h\x1b]11;#000000\x07');
+  let restored = false;
+  const restore = () => {
+    if (restored) return;
+    restored = true;
+    process.stdout.write('\x1b]111\x07\x1b[?1049l');
+  };
   process.on('exit', restore);
+  for (const sig of ['SIGTERM', 'SIGHUP'] as const) process.once(sig, () => (restore(), process.exit(0)));
   const conn: Connection = { url: opts.url, remote: opts.remote, tunnelHint: opts.tunnelHint };
   const app = render(<App client={client} projectId={opts.projectId} conn={conn} />, { exitOnCtrlC: false });
   await app.waitUntilExit();

@@ -14,7 +14,7 @@ import {
   type ProjectInfo,
   type ProviderId,
 } from '@flocode/protocol';
-import { Hints, InputText, Scroll, THEME, useLineInput, wrap, type Line } from './ui.js';
+import { BORDER, Hints, InputText, Scroll, THEME, useLineInput, wrap, type Line } from './ui.js';
 import { pipelineLines, refRow, uniqueRefs } from './views.js';
 
 /** Commands from the command bar, delivered to Explore. */
@@ -282,7 +282,7 @@ export function ExploreTab({
           <Box width={6} justifyContent="center" alignItems="center">
             <Text color={THEME.border}>──▶</Text>
           </Box>
-          <Box borderStyle="round" borderColor={THEME.accent} width={colW} height={rows + 3} flexDirection="column" paddingX={1}>
+          <Box borderStyle={BORDER} borderColor={THEME.accent} width={colW} height={rows + 3} flexDirection="column" paddingX={1}>
             <Text bold wrap="truncate">
               {KIND_GLYPH[n.kind]} {n.name}
             </Text>
@@ -330,7 +330,7 @@ export function ExploreTab({
   const start = Math.max(0, sel - listH + 1);
   return (
     <Box flexDirection="column">
-      <Box borderStyle="round" borderColor={active ? THEME.accent : THEME.border} paddingX={1}>
+      <Box borderStyle={BORDER} borderColor={active ? THEME.accent : THEME.border} paddingX={1}>
         <Text wrap="truncate">
           <Text color={THEME.accent}>⌕ </Text>
           <InputText value={query} cursor={li.cursor} active={active} placeholder="search functions, files, routes, tables…" />
@@ -373,7 +373,7 @@ function Neighbours({ title, refs, sel, focused, width, rows }: { title: string;
   const start = Math.max(0, Math.min(sel - Math.floor(rows / 2), refs.length - rows));
   const shown = refs.slice(start, start + rows);
   return (
-    <Box borderStyle="round" borderColor={focused ? THEME.accent : THEME.border} width={width} height={rows + 3} flexDirection="column" paddingX={1}>
+    <Box borderStyle={BORDER} borderColor={focused ? THEME.accent : THEME.border} width={width} height={rows + 3} flexDirection="column" paddingX={1}>
       <Text color={THEME.muted} wrap="truncate">
         {title} ({refs.length}){start > 0 ? ' ↑' : ''}
         {start + rows < refs.length ? ' ↓' : ''}
