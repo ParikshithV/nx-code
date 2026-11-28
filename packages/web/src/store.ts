@@ -1,0 +1,378 @@
+import { create } from 'zustand';
+import { GROUP_OPEN_MAX, groupId } from './graphView';
+import {
+  BOUNDARY_KINDS,
+  NxClient,
+  type AgentEvent,
+  type AgentSessionInfo,
+  type AiState,
+  type ContainerStatus,
+  type EditProposal,
+  type Graph,
+  type GraphNode,
+  type NodeDetail,
+  type ProjectInfo,
+  type ProviderId,
+  type RuntimeEdgeStats,
+  type RuntimeNodeStats,
+} from '@nx-code/protocol';
+
+// ---------- connection ----------
+
+const hash = new URLSearchParams(location.hash.slice(1));
+const hashToken = hash.get('token');
+if (hashToken) localStorage.setItem('nx-token', hashToken);
+/** one-time link code from the terminal (`w` in the TUI, `nx-code web`) */
+const linkCode = hash.get('k');
+const initialProject = hash.get('project') ?? localStorage.getItem('nx-project') ?? undefined;
+// keep secrets out of the address bar / history
+if (hashToken || linkCode) history.replaceState(null, '', `${location.pathname}${initialProject ? `#project=${encodeURIComponent(initialProject)}` : ''}`);
+
+export let token = hashToken ?? localStorage.getItem('nx-token') ?? '';
+export const client = new NxClient({
+  url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/rpc`,
+  token,
+  onState: (s) => useStore.setState({ conn: s }),
+});
+
+/** What a terminal link points at: applied once the project is open. */
+let linkTarget: { node?: string; flow?: 'down' | 'up' } | undefined;
+
+async function redeemLink(code: string): Promise<string | undefined> {
+  try {
+    const r = await fetch('/api/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ k: code }) });
+    if (!r.ok) return undefined;
+    const j = (await r.json()) as { token: string; project?: string; node?: string; flow?: 'down' | 'up' };
+    token = j.token;
+    localStorage.setItem('nx-token', j.token);
+    client.setToken(j.token);
+    if (j.project) useStore.setState({ projectId: j.project });
+    linkTarget = { node: j.node, flow: j.flow };
+    return j.project;
+  } catch {
+    return undefined;
+  }
+}
+
+export type RightTab = 'inspect' | 'agent' | 'edits' | 'run';
+
+export interface Focus {
+  nodeIds: string[];
+  edgeIds?: string[];
+  note?: string;
+  /** flow focus keeps the order/direction; highlight is from an agent */
+  kind: 'flow' | 'highlight' | 'neighbours';
+}
+
+interface State {
+  conn: 'connecting' | 'open' | 'closed';
+  error?: string;
+  projects: ProjectInfo[];
+  projectId?: string;
+  /** AI switch and providers; undefined until connected */
+  ai?: AiState;
+  /** AI setup dialog (first run, or from the AI button) */
+  showAiSetup: boolean;
+  containerRuntime: string | null;
+  graph?: Graph;
+  byId: Map<string, GraphNode>;
+  runtime: { nodes: Record<string, RuntimeNodeStats>; edges: RuntimeEdgeStats[]; ingestUrl: string };
+  showRuntime: boolean;
+  showTests: boolean;
+  showImports: boolean;
+  expanded: Set<string>;
+  selectedId?: string;
+  detail?: NodeDetail;
+  focus?: Focus;
+  rightTab: RightTab;
+  edits: EditProposal[];
+  sessions: AgentSessionInfo[];
+  sessionId?: string;
+  events: AgentEvent[];
+  agentContext: string[];
+  container?: ContainerStatus;
+  /** bumps when the graph view should re-fit */
+  fitTick: number;
+}
+
+export const useStore = create<State>(() => ({
+  conn: 'connecting',
+  projects: [],
+  projectId: initialProject,
+  showAiSetup: false,
+  containerRuntime: null,
+  byId: new Map(),
+  runtime: { nodes: {}, edges: [], ingestUrl: '' },
+  showRuntime: true,
+  showTests: false,
+  showImports: false,
+  expanded: new Set(),
+  rightTab: 'inspect',
+  edits: [],
+  sessions: [],
+  events: [],
+  agentContext: [],
+  fitTick: 0,
+}));
+
+const set = useStore.setState;
+const get = useStore.getState;
+
+export function setError(e: unknown) {
+  set({ error: e ? (e instanceof Error ? e.message : String(e)) : undefined });
+}
+
+// ---------- actions ----------
+
+export async function boot() {
+  if (linkCode && !(await redeemLink(linkCode)) && !token) {
+    set({ conn: 'closed', error: 'This link has expired or was already used. Press w in the nx-code terminal UI (or run `nx-code web`) for a fresh one.' });
+    return;
+  }
+  if (!token) {
+    set({ conn: 'closed', error: 'Not signed in. Open the link from the nx-code terminal UI (press w) or run `nx-code web`.' });
+    return;
+  }
+  try {
+    await client.connect();
+  } catch (e) {
+    setError(e);
+    return;
+  }
+  const [info, projects] = await Promise.all([client.call('daemon.info', {}), client.call('projects.list', {})]);
+  set({ ai: info.ai, showAiSetup: !info.ai.configured && !info.ai.locked, containerRuntime: info.containerRuntime, projects });
+  const pid = get().projectId && projects.some((p) => p.id === get().projectId) ? get().projectId : projects[0]?.id;
+  if (pid) await openProject(pid);
+  if (linkTarget?.node) void applyLinkTarget(linkTarget.node, linkTarget.flow);
+
+  client.on('project.updated', (p) => set((s) => ({ projects: s.projects.some((x) => x.id === p.id) ? s.projects.map((x) => (x.id === p.id ? p : x)) : [...s.projects, p] })));
+  client.on('index.updated', ({ projectId }) => {
+    if (projectId === get().projectId) void loadGraph();
+  });
+  client.on('edits.updated', (e) => {
+    if (e.projectId !== get().projectId) return;
+    set((s) => ({ edits: s.edits.some((x) => x.id === e.id) ? s.edits.map((x) => (x.id === e.id ? e : x)) : [e, ...s.edits] }));
+  });
+  client.on('agent.session', (info) => {
+    if (info.projectId !== get().projectId) return;
+    set((s) => ({ sessions: s.sessions.some((x) => x.id === info.id) ? s.sessions.map((x) => (x.id === info.id ? { ...x, status: info.status, title: info.title } : x)) : [info, ...s.sessions] }));
+  });
+  client.on('agent.event', ({ sessionId, event }) => {
+    if (sessionId !== get().sessionId) return;
+    set((s) => {
+      const last = s.events[s.events.length - 1];
+      if (event.type === 'text' && last?.type === 'text') return { events: [...s.events.slice(0, -1), { ...last, delta: last.delta + event.delta }] };
+      return { events: [...s.events, event] };
+    });
+    if (event.type === 'highlight' && event.nodeIds.length && get().ai?.active) setFocus({ nodeIds: event.nodeIds, note: event.note, kind: 'highlight' });
+  });
+  client.on('ai.updated', (ai) => {
+    const flipped = ai.active !== !!get().ai?.active;
+    set({ ai });
+    if (!flipped) return; // e.g. provider availability refreshed
+    set((s) => ({
+      rightTab: !ai.active && s.rightTab === 'agent' ? 'inspect' : s.rightTab,
+      agentContext: ai.active ? s.agentContext : [],
+      // an agent's highlight is AI output: drop it with AI
+      focus: !ai.active && s.focus?.kind === 'highlight' ? undefined : s.focus,
+    }));
+    const sel = get().selectedId;
+    if (sel) void select(sel, { keepTab: true }); // summaries appear/disappear with AI
+    void loadSessions();
+  });
+  client.on('container.updated', ({ projectId, status }) => projectId === get().projectId && set({ container: status }));
+  client.on('runtime.updated', ({ projectId }) => projectId === get().projectId && void loadRuntime());
+  // reconnect: reload state
+  let wasOpen = true;
+  useStore.subscribe((s) => {
+    if (s.conn === 'open' && !wasOpen) {
+      const id = get().projectId;
+      if (id) void openProject(id);
+    }
+    wasOpen = s.conn === 'open';
+  });
+}
+
+export async function openProject(projectId: string) {
+  localStorage.setItem('nx-project', projectId);
+  history.replaceState(null, '', `${location.pathname}#project=${encodeURIComponent(projectId)}`);
+  set({ projectId, graph: undefined, byId: new Map(), selectedId: undefined, detail: undefined, focus: undefined, expanded: new Set(), events: [], sessionId: undefined });
+  await Promise.all([loadGraph(), loadEdits(), loadSessions(), loadRuntime(), client.call('container.status', { projectId }).then((c) => set({ container: c }), () => {})]);
+}
+
+export async function loadGraph() {
+  const projectId = get().projectId;
+  if (!projectId) return;
+  try {
+    const graph = await client.call('graph.get', { projectId });
+    const first = !get().graph;
+    set({ graph, byId: new Map(graph.nodes.map((n) => [n.id, n])) });
+    if (first) set({ expanded: defaultExpanded(graph) });
+    const sel = get().selectedId;
+    if (sel && graph.nodes.some((n) => n.id === sel)) void select(sel, { keepTab: true });
+    setError(undefined);
+  } catch (e) {
+    // 409 while the first index runs; index.updated will retry
+    if (!String((e as Error).message).includes('indexed')) setError(e);
+  }
+}
+
+/** Expand single-child directory chains (src/ → src/app/) so the first view is useful. */
+function defaultExpanded(g: Graph): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const e of g.edges) if (e.kind === 'contains') (children.get(e.from) ?? children.set(e.from, []).get(e.from)!).push(e.to);
+  const exp = new Set<string>(['dir:.']);
+  for (const kind of BOUNDARY_KINDS) if (g.nodes.filter((n) => n.kind === kind).length <= GROUP_OPEN_MAX) exp.add(groupId(kind));
+  let cur = 'dir:.';
+  for (let i = 0; i < 6; i++) {
+    const kids = (children.get(cur) ?? []).filter((k) => k.startsWith('dir:'));
+    const files = (children.get(cur) ?? []).filter((k) => k.startsWith('file:'));
+    if (kids.length === 1 && files.length <= 2) {
+      exp.add(kids[0]);
+      cur = kids[0];
+    } else break;
+  }
+  return exp;
+}
+
+export async function loadEdits() {
+  const projectId = get().projectId;
+  if (projectId) set({ edits: await client.call('edits.list', { projectId }) });
+}
+
+export async function loadSessions() {
+  const projectId = get().projectId;
+  if (!projectId || !get().ai?.active) return set({ sessions: [], sessionId: undefined, events: [] });
+  const sessions = await client.call('agent.list', { projectId });
+  set({ sessions });
+  if (!get().sessionId && sessions[0]) await openSession(sessions[0].id);
+}
+
+export async function loadRuntime() {
+  const projectId = get().projectId;
+  if (projectId) set({ runtime: await client.call('runtime.get', { projectId }) });
+}
+
+export async function openSession(id: string) {
+  const s = await client.call('agent.get', { sessionId: id });
+  set({ sessionId: id, events: s.events });
+}
+
+export async function newSession(provider?: ProviderId) {
+  const projectId = get().projectId!;
+  const s = await client.call('agent.start', { projectId, provider });
+  set((st) => ({ sessionId: s.id, events: [], sessions: [s, ...st.sessions.filter((x) => x.id !== s.id)] }));
+  return s;
+}
+
+export async function sendToAgent(text: string) {
+  let id = get().sessionId;
+  if (!id) id = (await newSession()).id;
+  await client.call('agent.send', { sessionId: id, text, focusNodeIds: get().agentContext });
+  set({ agentContext: [] });
+}
+
+export async function select(nodeId: string | undefined, opts: { keepTab?: boolean; reveal?: boolean } = {}) {
+  if (!nodeId) return set({ selectedId: undefined, detail: undefined });
+  set({ selectedId: nodeId, ...(opts.keepTab ? {} : { rightTab: 'inspect' as RightTab }) });
+  if (opts.reveal) reveal([nodeId]);
+  const projectId = get().projectId!;
+  try {
+    const detail = await client.call('node.inspect', { projectId, nodeId });
+    if (get().selectedId === nodeId) set({ detail });
+  } catch (e) {
+    setError(e);
+  }
+}
+
+/** Expand ancestors so the given nodes are visible on the canvas. */
+export function reveal(ids: string[]) {
+  const { byId } = get();
+  const exp = new Set(get().expanded);
+  for (const id of ids) {
+    const k = byId.get(id)?.kind;
+    if (k && BOUNDARY_KINDS.includes(k)) exp.add(groupId(k));
+    let p = byId.get(id)?.parent;
+    while (p) {
+      exp.add(p);
+      p = byId.get(p)?.parent;
+    }
+  }
+  set({ expanded: exp, fitTick: get().fitTick + 1 });
+}
+
+export function toggleExpand(id: string) {
+  const exp = new Set(get().expanded);
+  if (exp.has(id)) {
+    // collapse this node and everything below it
+    for (const e of [...exp]) if (e === id || isDescendant(e, id)) exp.delete(e);
+  } else exp.add(id);
+  set({ expanded: exp });
+}
+
+function isDescendant(id: string, ancestor: string) {
+  const { byId } = get();
+  let p = byId.get(id)?.parent;
+  while (p) {
+    if (p === ancestor) return true;
+    p = byId.get(p)?.parent;
+  }
+  return false;
+}
+
+export function expandToLevel(level: 'dirs' | 'files' | 'symbols') {
+  const { graph } = get();
+  if (!graph) return;
+  const exp = new Set<string>();
+  for (const n of graph.nodes) {
+    if (n.kind === 'dir') exp.add(n.id);
+    if (level === 'symbols' && (n.kind === 'file' || n.kind === 'class')) exp.add(n.id);
+  }
+  if (level === 'dirs') {
+    // only top two levels of directories
+    for (const id of [...exp]) if ((id.match(/\//g) ?? []).length > 0) exp.delete(id);
+  }
+  for (const g of get().expanded) if (g.startsWith('group:')) exp.add(g);
+  set({ expanded: exp, focus: undefined, fitTick: get().fitTick + 1 });
+}
+
+export function setFocus(f: Focus | undefined) {
+  set({ focus: f, fitTick: get().fitTick + 1 });
+}
+
+/** Opened from the terminal: show the node (and its flow) the user was looking at there. */
+async function applyLinkTarget(node: string, flow?: 'down' | 'up') {
+  for (let i = 0; i < 50 && !get().graph; i++) await new Promise((r) => setTimeout(r, 200)); // first index may still run
+  if (!get().byId.has(node)) return;
+  await select(node, { reveal: true });
+  if (flow) await traceFlow(node, flow);
+}
+
+export async function traceFlow(nodeId: string, direction: 'down' | 'up') {
+  const projectId = get().projectId!;
+  const f = await client.call('flow.trace', { projectId, nodeId, direction, depth: 6 });
+  setFocus({ nodeIds: f.nodeIds, edgeIds: f.edgeIds, kind: 'flow', note: `${direction === 'down' ? 'flow from' : 'what leads to'} ${f.entry.name}` });
+}
+
+export function addToAgentContext(id: string) {
+  set((s) => ({ agentContext: s.agentContext.includes(id) ? s.agentContext : [...s.agentContext, id], rightTab: 'agent' }));
+}
+
+/** Map "path/to/file.ts:42" to the innermost node there. */
+export function nodeAt(file: string, line?: number): GraphNode | undefined {
+  const { graph } = get();
+  if (!graph) return undefined;
+  let best: GraphNode | undefined;
+  for (const n of graph.nodes) {
+    if (!n.file || (n.file !== file && !file.endsWith('/' + n.file) && !n.file.endsWith(file))) continue;
+    if (n.kind === 'dir') continue;
+    if (line === undefined) {
+      if (n.kind === 'file') return n;
+      continue;
+    }
+    if ((n.startLine ?? 0) <= line && line <= (n.endLine ?? Infinity)) {
+      if (!best || (n.endLine ?? 1e9) - (n.startLine ?? 0) < (best.endLine ?? 1e9) - (best.startLine ?? 0)) best = n;
+    }
+  }
+  return best;
+}
