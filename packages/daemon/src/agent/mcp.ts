@@ -3,12 +3,12 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { VERSION } from '../config.js';
 import type { Hub } from '../hub.js';
-import { NX_TOOLS } from './tools.js';
+import { FLOCODE_TOOLS } from './tools.js';
 
 /**
  * Stateless MCP endpoint:  POST /mcp/<projectId>[/<sessionId>]
  * Authorization: Bearer <token>. The daemon's own agents use the internal MCP
- * token (allowed while AI is active); your own clients — `nx-code mcp --stdio`
+ * token (allowed while AI is active); your own clients — `flocode mcp --stdio`
  * or an HTTP client with the user token — are allowed while MCP access is on.
  */
 export async function handleMcp(hub: Hub, req: IncomingMessage, res: ServerResponse, parts: string[]) {
@@ -19,14 +19,14 @@ export async function handleMcp(hub: Hub, req: IncomingMessage, res: ServerRespo
     res.writeHead(401).end('unauthorized');
     return;
   }
-  // nx-code's own agents (mcpToken) follow the AI switch; your tools (user token) follow the MCP switch
+  // flocode's own agents (mcpToken) follow the AI switch; your tools (user token) follow the MCP switch
   if (token === hub.mcpToken && !hub.ai.active) {
-    res.writeHead(403, { 'content-type': 'text/plain' }).end('AI is off in nx-code.');
+    res.writeHead(403, { 'content-type': 'text/plain' }).end('AI is off in flocode.');
     return;
   }
   if (token === hub.token && !hub.ai.mcpOpen) {
     res.writeHead(403, { 'content-type': 'text/plain' }).end(
-      hub.ai.locked ? 'MCP is closed: this nx-code daemon runs with AI locked off (--no-ai).' : 'MCP access is turned off. Turn it on with `nx-code mcp on`.',
+      hub.ai.locked ? 'MCP is closed: this flocode daemon runs with AI locked off (--no-ai).' : 'MCP access is turned off. Turn it on with `flocode mcp on`.',
     );
     return;
   }
@@ -50,8 +50,8 @@ export async function handleMcp(hub: Hub, req: IncomingMessage, res: ServerRespo
     return;
   }
 
-  const server = new McpServer({ name: 'nx-code', version: VERSION });
-  for (const t of NX_TOOLS) {
+  const server = new McpServer({ name: 'flocode', version: VERSION });
+  for (const t of FLOCODE_TOOLS) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.shape }, async (args: Record<string, unknown>) => {
       try {
         const text = await t.run({ hub, project, sessionId }, args ?? {});

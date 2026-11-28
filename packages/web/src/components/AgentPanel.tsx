@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { KIND_GLYPH, PROVIDER_LABEL, type AgentEvent, type ProviderId } from '@nx-code/protocol';
+import { KIND_GLYPH, PROVIDER_LABEL, type AgentEvent, type ProviderId } from '@flocode/protocol';
 import { client, newSession, openSession, sendToAgent, setError, setFocus, useStore } from '../store';
 import { Markdown } from './Markdown';
 

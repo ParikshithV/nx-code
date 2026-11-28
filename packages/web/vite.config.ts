@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// `npm run dev:web` proxies to a daemon on 7420 (start one with `nx-code serve`).
-const daemon = process.env.NX_DAEMON ?? 'http://127.0.0.1:7420';
+// `npm run dev:web` proxies to a daemon on 7420 (start one with `flocode serve`).
+const daemon = process.env.FLOCODE_DAEMON ?? 'http://127.0.0.1:7420';
 
 export default defineConfig({
   plugins: [react()],

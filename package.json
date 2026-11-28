@@ -1,5 +1,5 @@
 {
-  "name": "nxcode",
+  "name": "flocode",
   "version": "0.1.0",
   "description": "Agent-first, flow-graph IDE: maps how code connects and how data moves, with a web app and a TUI companion.",
   "keywords": [
@@ -25,8 +25,8 @@
   "author": "Parikshith V",
   "type": "module",
   "bin": {
-    "nx-code": "dist/cli.js",
-    "nxc": "dist/cli.js"
+    "flo": "dist/cli.js",
+    "flocode": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -41,9 +41,9 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc -b packages/protocol packages/daemon packages/tui && npm run typecheck -w @nx-code/web",
-    "test": "npm test -w @nx-code/daemon",
-    "dev:web": "npm run dev -w @nx-code/web",
+    "typecheck": "tsc -b packages/protocol packages/daemon packages/tui && npm run typecheck -w @flocode/web",
+    "test": "npm test -w @flocode/daemon",
+    "dev:web": "npm run dev -w @flocode/web",
     "start": "node --liftoff-only dist/cli.js serve",
     "prepack": "node scripts/build.mjs"
   },

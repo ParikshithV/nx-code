@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { AgentSessionInfo, AnnotationSource, EditProposal, Graph, RuntimeEdgeStats, RuntimeNodeStats, Summary } from '@nx-code/protocol';
+import type { AgentSessionInfo, AnnotationSource, EditProposal, Graph, RuntimeEdgeStats, RuntimeNodeStats, Summary } from '@flocode/protocol';
 import type { FileFacts } from './indexer/extract.js';
 import { paths } from './config.js';
 
-/** One SQLite file per project under ~/.nx-code/projects/<id>/nx.db */
+/** One SQLite file per project under ~/.flocode/projects/<id>/nx.db */
 export class Store {
   readonly db: DatabaseSync;
 

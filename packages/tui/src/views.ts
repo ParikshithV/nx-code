@@ -1,4 +1,4 @@
-import { BOUNDARY_KINDS, KIND_GLYPH, truncate, type EdgeKind, type Flow, type NodeRef } from '@nx-code/protocol';
+import { BOUNDARY_KINDS, KIND_GLYPH, truncate, type EdgeKind, type Flow, type NodeRef } from '@flocode/protocol';
 import type { Line } from './ui.js';
 
 // ---------- command bar ----------

@@ -57,7 +57,7 @@ export function structuralSummary(d: Pick<NodeDetail, 'node' | 'callers' | 'call
       count('function') && plural(count('function'), 'function'),
       count('method') && plural(count('method'), 'method'),
     ].filter(Boolean);
-    out.push(parts.length ? `Contains ${parts.join(', ')}.` : 'Empty, or nothing nx-code can parse.');
+    out.push(parts.length ? `Contains ${parts.join(', ')}.` : 'Empty, or nothing flocode can parse.');
   } else if (n.kind === 'route') {
     const methods = (n.meta?.methods as string[] | undefined)?.join(', ');
     const handlers = by(d.callees, 'serves');

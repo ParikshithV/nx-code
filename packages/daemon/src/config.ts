@@ -2,13 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ProjectInfo, ProjectSettings } from '@nx-code/protocol';
+import type { ProjectInfo, ProjectSettings } from '@flocode/protocol';
 
 export const VERSION = '0.1.0';
 export const DEFAULT_PORT = 7420;
 
-/** Everything nx-code keeps lives here (override with NX_CODE_HOME). */
-export const HOME = process.env.NX_CODE_HOME ?? path.join(os.homedir(), '.nx-code');
+/** Everything flocode keeps lives here (override with FLOCODE_HOME). */
+export const HOME = process.env.FLOCODE_HOME ?? path.join(os.homedir(), '.flocode');
 
 export const paths = {
   home: HOME,
@@ -90,11 +90,11 @@ export function projectIdFor(root: string): string {
   return `${slug}-${h}`;
 }
 
-/** defaults ← <root>/.nxcode.json ← settings changed from the UI */
+/** defaults ← <root>/.flocode.json ← settings changed from the UI */
 export function resolveSettings(root: string, overrides?: Partial<ProjectSettings>): ProjectSettings {
   let file: Partial<ProjectSettings> = {};
   try {
-    file = JSON.parse(fs.readFileSync(path.join(root, '.nxcode.json'), 'utf8'));
+    file = JSON.parse(fs.readFileSync(path.join(root, '.flocode.json'), 'utf8'));
   } catch {}
   return {
     ...DEFAULT_SETTINGS,

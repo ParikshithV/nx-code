@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PROVIDER_LABEL, type AiConfigureInput, type ProviderId, type ProviderInfo } from '@nx-code/protocol';
+import { PROVIDER_LABEL, type AiConfigureInput, type ProviderId, type ProviderInfo } from '@flocode/protocol';
 import { client, setError, useStore } from '../store';
 
 const CHOICES: { id: ProviderId; blurb: string }[] = [
@@ -71,7 +71,7 @@ export function AiSetup() {
   return (
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && !firstRun && close()}>
       <div className="modal" role="dialog" aria-labelledby="ai-setup-title">
-        <h2 id="ai-setup-title">{firstRun ? 'Welcome to nx-code' : 'AI setup'}</h2>
+        <h2 id="ai-setup-title">{firstRun ? 'Welcome to flocode' : 'AI setup'}</h2>
         <p className="muted">
           AI is optional. Without it you still get the full map, flow tracing, the inspector, the editor and the run panel. With it, an agent can explain code and propose
           changes you approve.
@@ -149,9 +149,9 @@ export function AiSetup() {
                     <label>
                       <input type="radio" checked={keyMode === 'env'} onChange={() => setKeyMode('env')} /> From an environment variable <span className="muted">(recommended)</span>
                     </label>
-                    <label title={LOCAL ? '' : 'Keys can only be entered on the machine running nx-code'}>
+                    <label title={LOCAL ? '' : 'Keys can only be entered on the machine running flocode'}>
                       <input type="radio" checked={keyMode === 'store'} disabled={!LOCAL} onChange={() => setKeyMode('store')} /> Store it on this machine
-                      {!LOCAL ? <span className="muted"> (only from the nx-code machine)</span> : null}
+                      {!LOCAL ? <span className="muted"> (only from the flocode machine)</span> : null}
                     </label>
                     <label>
                       <input type="radio" checked={keyMode === 'none'} onChange={() => setKeyMode('none')} /> No key <span className="muted">(local servers)</span>
@@ -164,7 +164,7 @@ export function AiSetup() {
                     <input value={envName} onChange={(e) => setEnvName(e.target.value)} spellCheck={false} />
                   </label>
                 ) : null}
-                {keyMode === 'env' ? <p className="muted small">The daemon reads it from its own environment: export it and restart nx-code (`nx-code stop`) if it isn't set yet.</p> : null}
+                {keyMode === 'env' ? <p className="muted small">The daemon reads it from its own environment: export it and restart flocode (`flocode stop`) if it isn't set yet.</p> : null}
                 {keyMode === 'store' ? (
                   <label className="field">
                     <span>Key</span>
@@ -180,7 +180,7 @@ export function AiSetup() {
                 ) : null}
                 {keyMode === 'store' ? (
                   <p className="muted small">
-                    Kept only in <code>~/.nx-code/secrets.json</code> (readable by you alone). It is sent only to this endpoint over HTTPS and never back to the browser.
+                    Kept only in <code>~/.flocode/secrets.json</code> (readable by you alone). It is sent only to this endpoint over HTTPS and never back to the browser.
                   </p>
                 ) : null}
               </fieldset>

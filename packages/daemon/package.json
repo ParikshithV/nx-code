@@ -1,11 +1,11 @@
 {
-  "name": "@nx-code/daemon",
+  "name": "@flocode/daemon",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "nx-code-daemon": "dist/cli.js"
+    "flocode-daemon": "dist/cli.js"
   },
   "scripts": {
     "build": "tsc -b",
@@ -15,13 +15,13 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@nx-code/protocol": "0.1.0",
+    "@flocode/protocol": "0.1.0",
     "diff": "^9.0.0",
     "tree-sitter-wasms": "^0.1.13",
     "web-tree-sitter": "^0.25.10",
     "ws": "^8.23.1",
     "zod": "^4.6.7",
-    "@nx-code/tui": "0.1.0"
+    "@flocode/tui": "0.1.0"
   },
   "devDependencies": {
     "@types/diff": "^7.0.2",

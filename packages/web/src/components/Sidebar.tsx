@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { KIND_GLYPH, type GraphNode, type NodeKind } from '@nx-code/protocol';
+import { KIND_GLYPH, type GraphNode, type NodeKind } from '@flocode/protocol';
 import { KIND_COLOR } from '../graphView';
 import { select, useStore } from '../store';
 

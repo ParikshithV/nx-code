@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
-import { RpcError } from '@nx-code/protocol';
+import { RpcError } from '@flocode/protocol';
 import { handleMcp } from './agent/mcp.js';
 import { VERSION, ensureHome, paths, type DaemonFile } from './config.js';
 import { Hub } from './hub.js';
@@ -38,7 +38,7 @@ export async function serve(opts: ServeOptions): Promise<{ hub: Hub; close(): Pr
       const url = new URL(req.url ?? '/', 'http://localhost');
       const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
       if (parts[0] === 'api' && parts[1] === 'health') {
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'nx-code', version: VERSION, pid: process.pid }));
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, name: 'flocode', version: VERSION, pid: process.pid }));
         return;
       }
       if (parts[0] === 'api' && parts[1] === 'redeem' && req.method === 'POST') {
@@ -65,7 +65,7 @@ export async function serve(opts: ServeOptions): Promise<{ hub: Hub; close(): Pr
         if (!project) return void res.writeHead(404).end();
         if (parts.slice(3).join('/') !== 'v1/traces') return void res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
         if (!String(req.headers['content-type'] ?? '').includes('json')) {
-          return void res.writeHead(415, { 'content-type': 'text/plain' }).end('nx-code accepts OTLP/HTTP JSON (set OTEL_EXPORTER_OTLP_PROTOCOL=http/json)');
+          return void res.writeHead(415, { 'content-type': 'text/plain' }).end('flocode accepts OTLP/HTTP JSON (set OTEL_EXPORTER_OTLP_PROTOCOL=http/json)');
         }
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
@@ -75,7 +75,7 @@ export async function serve(opts: ServeOptions): Promise<{ hub: Hub; close(): Pr
         return;
       }
       if (!webDir) {
-        res.writeHead(200, { 'content-type': 'text/plain' }).end('nx-code daemon is running, but the web app was not built (npm run build).');
+        res.writeHead(200, { 'content-type': 'text/plain' }).end('flocode daemon is running, but the web app was not built (npm run build).');
         return;
       }
       let file = path.join(webDir, path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, ''));

@@ -1,6 +1,6 @@
 import React from 'react';
 import { render } from 'ink';
-import { NxClient } from '@nx-code/protocol';
+import { NxClient } from '@flocode/protocol';
 import { App, type Connection } from './app.js';
 
 export interface TuiOptions {
@@ -8,7 +8,7 @@ export interface TuiOptions {
   url: string;
   token: string;
   projectId: string;
-  /** working on another machine (nx-code connect / --url) */
+  /** working on another machine (flocode connect / --url) */
   remote?: Connection['remote'];
   /** running on a remote machine inside SSH: the port-forward command for the laptop */
   tunnelHint?: string;
@@ -16,7 +16,7 @@ export interface TuiOptions {
 
 export { parseCommand, pipelineLines, COMMAND_HELP } from './views.js';
 
-/** The main nx-code interface: explore the graph, trace flows, review edits, chat with an agent (if AI is on). */
+/** The main flocode interface: explore the graph, trace flows, review edits, chat with an agent (if AI is on). */
 export async function runTui(opts: TuiOptions): Promise<void> {
   const client = new NxClient({ url: opts.url.replace(/^http/, 'ws') + '/rpc', token: opts.token });
   await client.connect();

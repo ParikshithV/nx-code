@@ -1,13 +1,13 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
-import type { ContainerConfig, ContainerRuntime, ContainerStatus, ExecResult } from '@nx-code/protocol';
+import type { ContainerConfig, ContainerRuntime, ContainerStatus, ExecResult } from '@flocode/protocol';
 
 let detected: ContainerRuntime | null | undefined;
 
-/** docker or podman, whichever answers first (NX_CONTAINER_RUNTIME overrides). */
+/** docker or podman, whichever answers first (FLOCODE_CONTAINER_RUNTIME overrides). */
 export function containerRuntime(): ContainerRuntime | null {
   if (detected !== undefined) return detected;
-  const prefer = process.env.NX_CONTAINER_RUNTIME as ContainerRuntime | undefined;
+  const prefer = process.env.FLOCODE_CONTAINER_RUNTIME as ContainerRuntime | undefined;
   for (const rt of prefer ? [prefer] : (['docker', 'podman'] as const)) {
     const r = spawnSync(rt, ['version', '--format', '{{.Client.Version}}'], { encoding: 'utf8', timeout: 5000 });
     if (r.status === 0) return (detected = rt);
@@ -49,8 +49,8 @@ export class ContainerManager {
     private daemonPort: () => number,
     private ingestPath: () => string,
   ) {
-    this.name = `nx-code-${projectId}`;
-    this.image = `nx-code/${projectId}`;
+    this.name = `flocode-${projectId}`;
+    this.image = `flocode/${projectId}`;
   }
 
   private rt(): ContainerRuntime {
@@ -109,7 +109,7 @@ export class ContainerManager {
       '--name',
       this.name,
       '--label',
-      `nx-code.project=${this.projectId}`,
+      `flocode.project=${this.projectId}`,
       '-v',
       `${this.root}:/workspace${rt === 'podman' ? ':Z' : ''}`,
       '-w',
@@ -150,7 +150,7 @@ export class ContainerManager {
 
   async runApp(): Promise<ContainerStatus> {
     const cmd = this.config().run;
-    if (!cmd) throw new Error('No run command configured. Set container.run in .nxcode.json or the project settings.');
+    if (!cmd) throw new Error('No run command configured. Set container.run in .flocode.json or the project settings.');
     await this.start();
     await this.stopApp();
     const script = `cd /workspace && (nohup sh -lc ${shq(cmd)} > ${APP_LOG} 2>&1 & echo $! > ${APP_PID})`;

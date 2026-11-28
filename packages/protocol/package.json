@@ -1,5 +1,5 @@
 {
-  "name": "@nx-code/protocol",
+  "name": "@flocode/protocol",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",

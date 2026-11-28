@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { Commit, EdgeKind, Flow, FlowStep, Graph, GraphEdge, GraphNode, NodeRef } from '@nx-code/protocol';
+import type { Commit, EdgeKind, Flow, FlowStep, Graph, GraphEdge, GraphNode, NodeRef } from '@flocode/protocol';
 
 const run = promisify(execFile);
 

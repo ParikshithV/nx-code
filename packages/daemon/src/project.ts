@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createTwoFilesPatch } from 'diff';
-import type { EditProposal, NodeDetail, ProjectInfo, ProviderId, Summary } from '@nx-code/protocol';
-import { RpcError } from '@nx-code/protocol';
+import type { EditProposal, NodeDetail, ProjectInfo, ProviderId, Summary } from '@flocode/protocol';
+import { RpcError } from '@flocode/protocol';
 import { ContainerManager } from './container.js';
 import { Indexer, hashOf } from './indexer/index.js';
 import { GraphIndex, gitHistory, readSource } from './query.js';
@@ -61,7 +61,7 @@ export class Project {
   }
 
   start() {
-    void this.indexer.rebuild().catch((e) => console.error(`[nx-code] index failed for ${this.root}:`, e));
+    void this.indexer.rebuild().catch((e) => console.error(`[flocode] index failed for ${this.root}:`, e));
     this.indexer.watch();
   }
 

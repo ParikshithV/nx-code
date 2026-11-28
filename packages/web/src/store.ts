@@ -15,14 +15,14 @@ import {
   type ProviderId,
   type RuntimeEdgeStats,
   type RuntimeNodeStats,
-} from '@nx-code/protocol';
+} from '@flocode/protocol';
 
 // ---------- connection ----------
 
 const hash = new URLSearchParams(location.hash.slice(1));
 const hashToken = hash.get('token');
 if (hashToken) localStorage.setItem('nx-token', hashToken);
-/** one-time link code from the terminal (`w` in the TUI, `nx-code web`) */
+/** one-time link code from the terminal (`w` in the TUI, `flocode web`) */
 const linkCode = hash.get('k');
 const initialProject = hash.get('project') ?? localStorage.getItem('nx-project') ?? undefined;
 // keep secrets out of the address bar / history
@@ -126,11 +126,11 @@ export function setError(e: unknown) {
 
 export async function boot() {
   if (linkCode && !(await redeemLink(linkCode)) && !token) {
-    set({ conn: 'closed', error: 'This link has expired or was already used. Press w in the nx-code terminal UI (or run `nx-code web`) for a fresh one.' });
+    set({ conn: 'closed', error: 'This link has expired or was already used. Press w in the flocode terminal UI (or run `flocode web`) for a fresh one.' });
     return;
   }
   if (!token) {
-    set({ conn: 'closed', error: 'Not signed in. Open the link from the nx-code terminal UI (press w) or run `nx-code web`.' });
+    set({ conn: 'closed', error: 'Not signed in. Open the link from the flocode terminal UI (press w) or run `flocode web`.' });
     return;
   }
   try {

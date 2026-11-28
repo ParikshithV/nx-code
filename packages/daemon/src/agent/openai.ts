@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { ProviderInfo } from '@nx-code/protocol';
+import type { ProviderInfo } from '@flocode/protocol';
 import { VERSION, ensureHome, paths } from '../config.js';
 import { truncateOutput, type Provider, type TurnInput } from './provider.js';
 
@@ -60,7 +60,7 @@ export class OpenAiProvider implements Provider {
     const e = this.endpoint();
     if (!e) throw new Error('No OpenAI-compatible endpoint set up.');
     if (e.missing) throw new Error(e.missing);
-    const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': `nx-code/${VERSION}` };
+    const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': `flocode/${VERSION}` };
     if (e.apiKey) headers.authorization = `Bearer ${e.apiKey}`;
     let r: Response;
     try {
@@ -108,7 +108,7 @@ export class OpenAiProvider implements Provider {
     const history = loadThread(threadId) ?? [{ role: 'system', content: t.systemPrompt } as ChatMessage];
     history.push({ role: 'user', content: t.prompt });
 
-    const mcp = new Client({ name: 'nx-code-openai', version: VERSION });
+    const mcp = new Client({ name: 'flocode-openai', version: VERSION });
     await mcp.connect(new StreamableHTTPClientTransport(new URL(t.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${t.mcpToken}` } } }));
     try {
       const { tools } = await mcp.listTools();

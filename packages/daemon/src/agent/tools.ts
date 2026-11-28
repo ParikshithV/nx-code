@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BOUNDARY_KINDS, formatFlow, refLabel, truncate, type NodeRef } from '@nx-code/protocol';
+import { BOUNDARY_KINDS, formatFlow, refLabel, truncate, type NodeRef } from '@flocode/protocol';
 import type { Hub } from '../hub.js';
 import type { Project } from '../project.js';
 
@@ -61,7 +61,7 @@ const refs = (list: NodeRef[], max = 40) =>
  * Node ids look like  sym:path/file.ts#Class.method,  file:path,  route:/api/x,
  * table:users,  env:API_KEY,  ext:api.example.com.
  */
-export const NX_TOOLS: NxTool[] = [
+export const FLOCODE_TOOLS: NxTool[] = [
   {
     name: 'graph_overview',
     description:
@@ -184,7 +184,7 @@ export const NX_TOOLS: NxTool[] = [
   {
     name: 'edit_propose',
     description:
-      'Propose a code change. Nothing is written until the developer approves it in nx-code. kind "replace": old_string must appear exactly once in the file (copy it exactly, with enough context); kind "create": new file with new_string as content. Propose one focused edit per call.',
+      'Propose a code change. Nothing is written until the developer approves it in flocode. kind "replace": old_string must appear exactly once in the file (copy it exactly, with enough context); kind "create": new file with new_string as content. Propose one focused edit per call.',
     shape: {
       path: z.string().describe('project-relative path'),
       kind: z.enum(['replace', 'create']),
@@ -253,7 +253,7 @@ export const NX_TOOLS: NxTool[] = [
         .slice(0, 25);
       return top.length
         ? top.map(([id, s]) => `${id}  ${s.count} calls, ${s.errors} err, avg ${s.avgMs.toFixed(1)}ms`).join('\n')
-        : 'No traces received yet. Point an OpenTelemetry exporter (OTLP/HTTP JSON) at the ingest URL shown in nx-code.';
+        : 'No traces received yet. Point an OpenTelemetry exporter (OTLP/HTTP JSON) at the ingest URL shown in flocode.';
     },
   },
 ];
@@ -262,7 +262,7 @@ export function systemPrompt(project: Project): string {
   const s = project.info.settings;
   // kept short and literal so smaller models (Haiku-class, mini models) follow it reliably
   return `
-You are the assistant inside nx-code, an IDE that maps a codebase as a graph. Nodes: files, functions, classes, methods, HTTP routes, DB tables, env vars, external hosts. Edges: calls, imports, http (client → route), serves (route → handler), queries, reads_env, annotated — labelled with the data passed.
+You are the assistant inside flocode, an IDE that maps a codebase as a graph. Nodes: files, functions, classes, methods, HTTP routes, DB tables, env vars, external hosts. Edges: calls, imports, http (client → route), serves (route → handler), queries, reads_env, annotated — labelled with the data passed.
 
 Project: ${project.info.name} at ${project.root}. Mode: ${s.mode}${s.mode === 'container' ? ' (you can run commands with container_exec)' : ' (you cannot run commands)'}.
 

@@ -1,7 +1,7 @@
-import type { ProviderInfo } from '@nx-code/protocol';
+import type { ProviderInfo } from '@flocode/protocol';
 import { childEnv, findCli, truncateOutput, type Provider, type TurnInput } from './provider.js';
 
-/* The Codex SDK is optional: nx-code works without it. Typed loosely so the
+/* The Codex SDK is optional: flocode works without it. Typed loosely so the
  * daemon compiles whether or not `@openai/codex-sdk` is installed. */
 interface CodexItem {
   id: string;
@@ -44,7 +44,7 @@ const SDK_MODULE = '@openai/codex-sdk';
  */
 export class CodexProvider implements Provider {
   readonly id = 'codex' as const;
-  private cli = findCli('codex', 'NX_CODEX_PATH');
+  private cli = findCli('codex', 'FLOCODE_CODEX_PATH');
   private sdk?: { Codex: new (opts: Record<string, unknown>) => CodexInstance } | null;
 
   private async loadSdk() {
@@ -59,9 +59,9 @@ export class CodexProvider implements Provider {
   }
 
   info(): ProviderInfo {
-    this.cli ??= findCli('codex', 'NX_CODEX_PATH');
-    if (!this.cli) return { id: 'codex', available: false, reason: 'codex CLI not found. Install it (npm i -g @openai/codex) and log in, or set NX_CODEX_PATH.' };
-    if (this.sdk === null) return { id: 'codex', available: false, cliPath: this.cli, reason: `Codex SDK missing: npm i -g ${SDK_MODULE} (next to nx-code).` };
+    this.cli ??= findCli('codex', 'FLOCODE_CODEX_PATH');
+    if (!this.cli) return { id: 'codex', available: false, reason: 'codex CLI not found. Install it (npm i -g @openai/codex) and log in, or set FLOCODE_CODEX_PATH.' };
+    if (this.sdk === null) return { id: 'codex', available: false, cliPath: this.cli, reason: `Codex SDK missing: npm i -g ${SDK_MODULE} (next to flocode).` };
     return { id: 'codex', available: true, cliPath: this.cli };
   }
 
@@ -72,8 +72,8 @@ export class CodexProvider implements Provider {
     const config: Record<string, unknown> = {};
     const env = childEnv();
     if (mcpUrl) {
-      config.mcp_servers = { nx: { url: mcpUrl, bearer_token_env_var: 'NX_MCP_TOKEN' } };
-      env.NX_MCP_TOKEN = mcpToken ?? '';
+      config.mcp_servers = { nx: { url: mcpUrl, bearer_token_env_var: 'FLOCODE_MCP_TOKEN' } };
+      env.FLOCODE_MCP_TOKEN = mcpToken ?? '';
     }
     return new sdk.Codex({ codexPathOverride: info.cliPath, config, env });
   }

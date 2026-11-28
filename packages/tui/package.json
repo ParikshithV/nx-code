@@ -1,5 +1,5 @@
 {
-  "name": "@nx-code/tui",
+  "name": "@flocode/tui",
   "version": "0.1.0",
   "type": "module",
   "main": "dist/index.js",
@@ -14,7 +14,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@nx-code/protocol": "0.1.0",
+    "@flocode/protocol": "0.1.0",
     "ink": "^6.8.0",
     "react": "^19.3.1"
   },

@@ -13,7 +13,7 @@ import {
   type NxClient,
   type ProjectInfo,
   type ProviderId,
-} from '@nx-code/protocol';
+} from '@flocode/protocol';
 import { Scroll, useLineInput, wrap, type Line } from './ui.js';
 import { pipelineLines, refRow, uniqueRefs } from './views.js';
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PROVIDER_LABEL, type ContainerConfig, type ProjectSettings } from '@nx-code/protocol';
+import { PROVIDER_LABEL, type ContainerConfig, type ProjectSettings } from '@flocode/protocol';
 import { client, loadRuntime, setError, useStore } from '../store';
 
 export function RunPanel() {
@@ -80,7 +80,7 @@ export function RunPanel() {
         </div>
         <p className="muted small">
           {s.mode === 'ide'
-            ? 'nx-code maps and explains the code. Nothing is executed, and agents cannot run commands.'
+            ? 'flocode maps and explains the code. Nothing is executed, and agents cannot run commands.'
             : 'This project gets its own container with the project mounted at /workspace. The app runs there with its ports published, and agents can run tests and commands inside it.'}
         </p>
       </section>
@@ -91,7 +91,7 @@ export function RunPanel() {
             Container <span className={`dot ${container?.state ?? ''}`} /> <span className="muted">{container?.state ?? '…'}</span>
             {container?.state === 'running' ? <span className="muted"> · app {container.appRunning ? 'running' : 'stopped'}</span> : null}
           </div>
-          {!runtimeAvailable ? <div className="err small">Docker or Podman isn't installed on the machine running nx-code, so containers can't start.</div> : null}
+          {!runtimeAvailable ? <div className="err small">Docker or Podman isn't installed on the machine running flocode, so containers can't start.</div> : null}
           {field('image', 'Image', 'node:24-bookworm')}
           {field('dockerfile', 'Dockerfile (optional)', 'Dockerfile')}
           {field('setup', 'Setup (runs once)', 'npm ci')}
@@ -101,7 +101,7 @@ export function RunPanel() {
             <button onClick={() => void update({ container: cfg })} disabled={JSON.stringify(cfg) === JSON.stringify(s.container)}>
               Save settings
             </button>
-            <span className="muted small">or commit them as .nxcode.json</span>
+            <span className="muted small">or commit them as .flocode.json</span>
           </div>
           <div className="row">
             {container?.state === 'running' ? (
@@ -148,7 +148,7 @@ export function RunPanel() {
       <section>
         <div className="sec-title">Runtime traces</div>
         <p className="muted small">
-          Send OpenTelemetry traces (OTLP/HTTP JSON) here and nx-code overlays real call counts, latency and sample data on the graph. Containers get this
+          Send OpenTelemetry traces (OTLP/HTTP JSON) here and flocode overlays real call counts, latency and sample data on the graph. Containers get this
           wired up automatically.
         </p>
         <code className="block">OTEL_EXPORTER_OTLP_ENDPOINT={runtime.ingestUrl}</code>

@@ -1,29 +1,29 @@
-# nx-code — Product Understanding
+# flocode — Product Understanding
 
-Handoff document for continuing work on nx-code in a new agent session. Read this first, then `README.md` (user-facing docs). State as of **2026-11-28**.
+Handoff document for continuing work on flocode in a new agent session. Read this first, then `README.md` (user-facing docs). State as of **2026-11-28**.
 
 ---
 
-## 1. What nx-code is
+## 1. What flocode is
 
 An **IDE that shows how code actually works, with optional AI agents** (originally pitched "agent-first"; since 2026-11-28 AI is opt-in and everything else is deterministic and offline-capable). It reads a codebase and draws it as a graph of files, functions, classes and the places the program meets the outside world (HTTP routes, DB tables, env vars, external services). Edges show who calls what, which client hits which route, and what data is passed. Every node can be inspected, and AI agents can explain the code and propose changes the user approves.
 
 **Priorities (user, 2026-11-28): TUI first, MCP second, web supporting.**
 
-- **TUI — the primary entry point** (`nx-code` in any project dir): search, neighbourhood view (callers → focus → callees as boxes), flow pipeline, edit review, container, agent (if AI on), command bar (Ctrl+K), status bar. **No node graph in the TUI** (explicit user requirement; the boxes are text views of one node's neighbours, not a graph).
-- **MCP** — the graph tools in the user's own agent (Claude Code, Codex): `nx-code mcp install` → stdio server, no URL/token. Own on/off switch, separate from AI.
-- **Web app — supporting**: the graph (map), inspector, editor, agent, edits, run panel. Opened from the terminal: `w` in the TUI / `nx-code web` prints a clickable localhost link (one-time code) focused on what the terminal showed.
-- Runs as a **local daemon** next to the code; TUI, web and MCP are clients. **Remote is SSH-first**: `nx-code connect user@host dir` from the laptop, or run `nx-code` inside SSH and it prints the `ssh -L` hint next to web links.
-- Installed with npm and started inside any project directory: `npm i -g nx-code && cd my-project && nx-code`.
+- **TUI — the primary entry point** (`flocode` in any project dir): search, neighbourhood view (callers → focus → callees as boxes), flow pipeline, edit review, container, agent (if AI on), command bar (Ctrl+K), status bar. **No node graph in the TUI** (explicit user requirement; the boxes are text views of one node's neighbours, not a graph).
+- **MCP** — the graph tools in the user's own agent (Claude Code, Codex): `flocode mcp install` → stdio server, no URL/token. Own on/off switch, separate from AI.
+- **Web app — supporting**: the graph (map), inspector, editor, agent, edits, run panel. Opened from the terminal: `w` in the TUI / `flocode web` prints a clickable localhost link (one-time code) focused on what the terminal showed.
+- Runs as a **local daemon** next to the code; TUI, web and MCP are clients. **Remote is SSH-first**: `flocode connect user@host dir` from the laptop, or run `flocode` inside SSH and it prints the `ssh -L` hint next to web links.
+- Installed with npm and started inside any project directory: `npm i -g flocode && cd my-project && flocode`.
 
 ## 2. Hard requirements from the user (keep honoring)
 
 1. **All TypeScript.**
 2. **AI is optional and chosen at onboarding** (changed by the user 2026-11-28; previously "CLIs only, no API keys"): Claude Agent SDK → `claude` CLI, Codex SDK → `codex` CLI ("ChatGPT"), or an **OpenAI-compatible API key**. With no AI configured the product must adapt and stay fully usable. **API keys must be handled carefully and securely** (see §3a).
-11. **Must run without AI and without internet.** The `nx-code` CLI must never depend on AI, even when AI is configured. Must work reliably with **small models** (Haiku 5.5, small ChatGPT models).
+11. **Must run without AI and without internet.** The `flocode` CLI must never depend on AI, even when AI is configured. Must work reliably with **small models** (Haiku 5.5, small ChatGPT models).
 3. **TUI must not render the node graph.**
 4. **Framework-agnostic / universal** analysis — no per-framework plugins.
-5. Name: **nx-code**.
+5. Name: **flocode**.
 6. **Per-project container is an option; default is plain IDE mode** ("like grok bot": each project can get its own container where the end product runs).
 7. **Installable with npm** and usable by running it in the desired project directory.
 8. User will install `codex` later (Codex provider written but untested).
@@ -46,47 +46,47 @@ An **IDE that shows how code actually works, with optional AI agents** (original
 | Agents | Claude provider: `@anthropic-ai/claude-agent-sdk` `query()` with `pathToClaudeCodeExecutable` = detected `claude`; tools Read/Grep/Glob/WebFetch/WebSearch/TodoWrite + `mcp__nx`; `permissionMode: 'dontAsk'`; MCP server `nx` over HTTP with Bearer token; partial messages; resume. Codex provider: dynamic import of `@openai/codex-sdk` with `codexPathOverride` (untested). Sessions persisted; focus-node context prefix; busy guard. |
 | Agent tools (MCP, shared by both providers) | `graph_overview, graph_search, node_inspect, flow_trace, ui_highlight, edit_propose, edit_status, graph_annotate, container_exec, runtime_stats`. |
 | Safety | **Agents cannot write files.** Changes go through `edit_propose` → user approves/rejects (web or TUI). `safePath` blocks path escapes and `.git`. Daemon binds 127.0.0.1; token required for WS, MCP, OTLP. |
-| Containers (optional) | Docker/Podman CLI. One container per project `nx-code-<id>`, project mounted at `/workspace`, ports published on 127.0.0.1, OTEL env injected; app via nohup → `/tmp/nx-app.log`, `/tmp/nx-app.pid`. |
+| Containers (optional) | Docker/Podman CLI. One container per project `flocode-<id>`, project mounted at `/workspace`, ports published on 127.0.0.1, OTEL env injected; app via nohup → `/tmp/nx-app.log`, `/tmp/nx-app.pid`. |
 | Runtime overlay | OTLP/HTTP **JSON** traces at `/otlp/<ingestToken>/<projectId>/v1/traces`. Spans mapped to nodes by `code.function`/`code.filepath`, `http.route`/`url.path`, db table, server host, or span name. Per-node count/errors/avg/p95/samples, parent→child edge counts. |
 | Annotations | Agents/users add edges static analysis can't see (DI, queues); they survive re-indexing. |
-| Project settings | `.nxcode.json` at project root: `{mode, defaultProvider, ignore, container:{image, dockerfile, setup, run, ports, env}}`. UI overrides stored per-user, layered on top (defaults ← file ← UI). |
+| Project settings | `.flocode.json` at project root: `{mode, defaultProvider, ignore, container:{image, dockerfile, setup, run, ports, env}}`. UI overrides stored per-user, layered on top (defaults ← file ← UI). |
 
 ## 3a. AI switch, providers, key handling (added 2026-11-28)
 
-- `daemon/src/ai.ts` `AiManager` owns it. `~/.nx-code/config.json` → `ai: {configured, enabled, providers[], defaultProvider, models{claude,codex}, openai{baseUrl, model, apiKeyEnv}}` (no secrets). `~/.nx-code/secrets.json` (0600, atomic write, perms re-tightened on read) holds `openaiApiKey`.
-- **active = configured && enabled && providers.length && !locked.** Lock: `serve --no-ai` / `NX_CODE_AI=off` (UI can't override). Providers are created **lazily** (dynamic import) — with AI off no `which claude`, no SDK load, no network.
+- `daemon/src/ai.ts` `AiManager` owns it. `~/.flocode/config.json` → `ai: {configured, enabled, providers[], defaultProvider, models{claude,codex}, openai{baseUrl, model, apiKeyEnv}}` (no secrets). `~/.flocode/secrets.json` (0600, atomic write, perms re-tightened on read) holds `openaiApiKey`.
+- **active = configured && enabled && providers.length && !locked.** Lock: `serve --no-ai` / `FLOCODE_AI=off` (UI can't override). Providers are created **lazily** (dynamic import) — with AI off no `which claude`, no SDK load, no network.
 - Gated when inactive: `agent.start/send`, `node.summarize` (423), `/mcp` (403), summaries dropped from `inspect`, **agent-written annotations hidden** (annotations table has `source user|agent`; legacy rows = agent). Switching off interrupts running turns. `ai.updated` notification.
 - RPC: `ai.get/detect/configure/setEnabled/test`, `graph.annotate` (user) / `graph.unannotate`. `dispatch(method, params, {loopback})`.
-- OpenAI-compatible provider (`agent/openai.ts`): Chat Completions + streaming + tool calls, tools taken from the daemon's own MCP endpoint (same powers as other agents), threads persisted under `~/.nx-code/threads/` (0600). Small-model hardening: arg repair (fences, trailing commas, double-encoding), unknown-tool and repeated-call guards, 40-step cap; shared tools coerce `"6"`→6, string→list, `"upstream"`→up, and `resolveNode` accepts bare names/`{ids}`. New tool `file_read`. System prompt shortened with id examples.
+- OpenAI-compatible provider (`agent/openai.ts`): Chat Completions + streaming + tool calls, tools taken from the daemon's own MCP endpoint (same powers as other agents), threads persisted under `~/.flocode/threads/` (0600). Small-model hardening: arg repair (fences, trailing commas, double-encoding), unknown-tool and repeated-call guards, 40-step cap; shared tools coerce `"6"`→6, string→list, `"upstream"`→up, and `resolveNode` accepts bare names/`{ids}`. New tool `file_read`. System prompt shortened with id examples.
 - **Key security:** https only (http only for loopback); no credentials/query in URL; `redirect: 'error'`; key only in Authorization header; errors redacted (`redact()`); never in RPC results/events/logs/config; key RPC refused from non-loopback clients; stored key dropped when the endpoint host changes or the provider is removed; key env var stripped from claude/codex subprocess env (`childEnv`, `SECRET_ENV`); terminal input hidden (readline closed during entry); web uses a password field and clears it after save.
-- Onboarding: CLI first run (`nx-code [dir]`/`tui`, TTY only, skip with `--no-setup`) → `daemon/src/setup.ts`; web shows `AiSetup` modal when `!ai.configured`. "Continue without AI" = `configure({providers: []})`.
+- Onboarding: CLI first run (`flocode [dir]`/`tui`, TTY only, skip with `--no-setup`) → `daemon/src/setup.ts`; web shows `AiSetup` modal when `!ai.configured`. "Continue without AI" = `configure({providers: []})`.
 - Without AI: web hides Agent tab / Ask agent / Explain; top bar has the AI switch + ⚙ setup; inspector shows `structuralSummary()` (protocol/view.ts, deterministic) and "Link to…" manual links. TUI drops the agent tab, opens on Explore, hides s/a keys.
 
 ## 3b. Terminal-first UX, MCP, remote (added 2026-11-28)
 
-- **MCP auth split** (`agent/mcp.ts`): internal `mcpToken` (nx-code's own agents) requires `ai.active`; the user token (`hub.token`, your MCP clients) requires `ai.mcpOpen` = `mcpOn && !locked`. `config.json` `mcp.enabled` (default true). RPC `mcp.setEnabled`, notification `mcp.updated`; `daemon.info` returns `mcp`, `host`, `port`.
-- **Stdio MCP** (`daemon/src/mcp-stdio.ts`): `nx-code mcp --stdio [dir]` = MCP SDK `Server`+`StdioServerTransport` proxying to the daemon's HTTP endpoint (ensureDaemon + projects.add on cwd). stdout is protocol only. `installMcp`: `claude mcp remove/add --scope user nx-code -- <node> <cli.js realpath> mcp --stdio`; Codex: replaces/appends `[mcp_servers.nx-code]` in `$CODEX_HOME/config.toml`.
+- **MCP auth split** (`agent/mcp.ts`): internal `mcpToken` (flocode's own agents) requires `ai.active`; the user token (`hub.token`, your MCP clients) requires `ai.mcpOpen` = `mcpOn && !locked`. `config.json` `mcp.enabled` (default true). RPC `mcp.setEnabled`, notification `mcp.updated`; `daemon.info` returns `mcp`, `host`, `port`.
+- **Stdio MCP** (`daemon/src/mcp-stdio.ts`): `flocode mcp --stdio [dir]` = MCP SDK `Server`+`StdioServerTransport` proxying to the daemon's HTTP endpoint (ensureDaemon + projects.add on cwd). stdout is protocol only. `installMcp`: `claude mcp remove/add --scope user flocode -- <node> <cli.js realpath> mcp --stdio`; Codex: replaces/appends `[mcp_servers.flocode]` in `$CODEX_HOME/config.toml`.
 - **One-time web links**: `web.link {projectId,nodeId?,flow?}` → `/#k=<code>`; context is stored with the code (16 random bytes, 10 min, single use, ≤200 live). Web POSTs `/api/redeem {k}` → `{token, project, node, flow}`, stores the token, strips the hash, selects the node and traces the flow. Old `#token=` still accepted.
-- **Remote** (`daemon/src/remote.ts`): `connectRemote(target, dir, {remoteCmd, sshArgs})`: validates the destination (no leading `-`), shared ControlMaster socket, `ssh host sh -lc 'exec nx-code handshake <dir>'` (stdin inherited for passwords/host keys; last stdout line is `{"nxcode":1,version,port,token,projectId,root,name}`), free local port (prefers the remote one), `ssh -N -o ExitOnForwardFailure=yes -L lp:127.0.0.1:rp`, waits for `/api/health`; `close()` kills the tunnel + `-O exit`. `NX_SSH` overrides the ssh binary (tests use a fake ssh). `sshTunnelHint(port)` from `SSH_CONNECTION`.
-- CLI: non-TTY `nx-code [dir]` prints the project + link instead of the TUI. Browser is opened only with `nx-code web --open` (the user's flow is clicking the printed link).
+- **Remote** (`daemon/src/remote.ts`): `connectRemote(target, dir, {remoteCmd, sshArgs})`: validates the destination (no leading `-`), shared ControlMaster socket, `ssh host sh -lc 'exec flocode handshake <dir>'` (stdin inherited for passwords/host keys; last stdout line is `{"flocode":1,version,port,token,projectId,root,name}`), free local port (prefers the remote one), `ssh -N -o ExitOnForwardFailure=yes -L lp:127.0.0.1:rp`, waits for `/api/health`; `close()` kills the tunnel + `-O exit`. `FLOCODE_SSH` overrides the ssh binary (tests use a fake ssh). `sshTunnelHint(port)` from `SSH_CONNECTION`.
+- CLI: non-TTY `flocode [dir]` prints the project + link instead of the TUI. Browser is opened only with `flocode web --open` (the user's flow is clicking the printed link).
 
 ### CLI
 ```
-nx-code [dir]                 terminal UI (alias: tui); non-TTY → prints a web link
-nx-code web [dir] [--open]    one-time link to the web graph
-nx-code connect <host> [dir]  SSH: handshake + tunnel + local TUI (--web, --ssh "<args>", --remote-cmd)
-nx-code mcp | mcp install [--client claude|codex] | mcp on|off | mcp --stdio [dir]
-nx-code ai [setup|on|off]     (nx-code setup = ai setup)
-nx-code status | stop | serve | token | handshake [dir] (internal, used by connect)
+flocode [dir]                 terminal UI (alias: tui); non-TTY → prints a web link
+flocode web [dir] [--open]    one-time link to the web graph
+flocode connect <host> [dir]  SSH: handshake + tunnel + local TUI (--web, --ssh "<args>", --remote-cmd)
+flocode mcp | mcp install [--client claude|codex] | mcp on|off | mcp --stdio [dir]
+flocode ai [setup|on|off]     (flocode setup = ai setup)
+flocode status | stop | serve | token | handshake [dir] (internal, used by connect)
 --container | --ide  --port <n>  --host <addr>  --url <u> --token <t>  --no-ai  --no-setup
 ```
-Env: `NX_CODE_HOME` (data dir, default `~/.nx-code`), `NX_CODE_URL`, `NX_CODE_TOKEN`.
+Env: `FLOCODE_HOME` (data dir, default `~/.flocode`), `FLOCODE_URL`, `FLOCODE_TOKEN`.
 
 ## 4. Architecture
 
 ```
 web app ──WS JSON-RPC (/rpc?token=)──┐
-TUI ──────WS JSON-RPC───────────────►│ nx-code daemon (one per user, default port 7420)
+TUI ──────WS JSON-RPC───────────────►│ flocode daemon (one per user, default port 7420)
 MCP clients ──HTTP /mcp/<projectId>──►│  Hub → Projects → Indexer (tree-sitter facts → linker) → Graph
 OTel ──HTTP /otlp/...───────────────►│  SQLite per project (node:sqlite): facts, graph, summaries,
                                       │  edits, sessions, runtime_nodes/edges, annotations
@@ -99,7 +99,7 @@ OTel ──HTTP /otlp/...───────────────►│  SQ
 
 ### Repo layout (npm workspaces)
 ```
-package.json            root: name nx-code, bin dist/cli.js, deps = runtime deps of the bundle
+package.json            root: name flocode, bin dist/cli.js, deps = runtime deps of the bundle
 scripts/build.mjs       tsc -b protocol/tui/daemon → web build → esbuild bundle daemon/src/cli.ts → dist/cli.js
                         (third-party deps external; @openai/codex-sdk external) → copy packages/web/dist → dist/web
 packages/protocol       types.ts (GraphNode/Edge, NodeDetail, Flow, ProjectSettings, AgentEvent, EditProposal,
@@ -122,14 +122,14 @@ packages/tui            Ink: app.tsx (tabs), index.tsx (runTui, alternate screen
 
 - **Node is not on PATH on the user's machine**: `export PATH=$HOME/.local/share/redrabbit/node/bin:$PATH` (Node v24).
 - **Daemon must run with `node --liftoff-only`** — tree-sitter grammar WASM makes V8 TurboFan OOM (~4 GB Zone). Setting it at runtime via `v8.setFlagsFromString` does NOT work; the CLI spawns/re-execs with the flag.
-- `NX_CODE_HOME` must be set **before** `config.ts` is imported (scripts that set it after imports write to the real `~/.nx-code`).
+- `FLOCODE_HOME` must be set **before** `config.ts` is imported (scripts that set it after imports write to the real `~/.flocode`).
 - Commands:
   ```
   npm install
   npm run build        # → dist/cli.js + dist/web
   npm test             # 12 node:test tests (indexer 6, daemon 6: auth, cross-lang graph, edits/conflict/safety, MCP, OTLP, container)
   npm run typecheck
-  npm run dev:web      # Vite, proxies to daemon on :7420 (or NX_DAEMON)
+  npm run dev:web      # Vite, proxies to daemon on :7420 (or FLOCODE_DAEMON)
   npm i -g .           # local global install
   ```
 - Daemon test script: `tsc -b && node --liftoff-only --test --test-reporter=spec 'dist/test/*.test.js'` (glob, not directory).
@@ -151,7 +151,7 @@ Verified:
 
 Not verified:
 - **Container mode** (no Docker/Podman on this laptop).
-- **`nx-code connect` against a real SSH server** (only a fake ssh in tests) and `nx-code mcp install` against real Claude Code/Codex configs (Codex path covered by code only; `claude mcp add` not run, to avoid changing the user's real config).
+- **`flocode connect` against a real SSH server** (only a fake ssh in tests) and `flocode mcp install` against real Claude Code/Codex configs (Codex path covered by code only; `claude mcp add` not run, to avoid changing the user's real config).
 - **Codex provider** (needs `codex` CLI + `npm i -g @openai/codex-sdk`), so small ChatGPT models are untested.
 - OpenAI-compatible provider against a real hosted API (only a local scripted stand-in so far).
 
@@ -161,21 +161,21 @@ Not verified:
 - Two services serving the same path (e.g. `/health`) → a request links to all of them.
 - OTLP ingest is JSON only (415 for protobuf).
 - Nothing is committed yet (repo `git init`'d on `master`, no remote). Ask before committing/pushing.
-- Not published to npm; name availability of `nx-code` on npm not checked.
+- Not published to npm; name availability of `flocode` on npm not checked.
 - License: MIT (chosen by the agent; user may change).
 
 ## 8. Ideas discussed but NOT approved (don't implement unless asked)
 
 - (Implemented 2026-11-28: neighbourhood view, flow pipeline, status bar, command bar, `w` web link.) Still not approved from the workspace redesign: focus rail, inline edits with graph-derived impact summary, `/overview`, agent step timeline, run/test/logs pane, session "what changed" graph diff. Full graph in Ink remains out (requirement #3).
 - **Local command execution in IDE mode** (`/run`, `/test`, agent-proposed commands with approval). Declined for now.
-- **install.sh distribution**: recommended as a secondary channel after npm — release tarball with pinned Node + dist + deps into `~/.nx-code/app`, launcher in `~/.local/bin` adding `--liftoff-only`, checksum verification; needs GitHub Releases (no remote yet). Single-binary (Node SEA/Bun) judged risky (WASM assets, node:sqlite, V8 flag).
+- **install.sh distribution**: recommended as a secondary channel after npm — release tarball with pinned Node + dist + deps into `~/.flocode/app`, launcher in `~/.local/bin` adding `--liftoff-only`, checksum verification; needs GitHub Releases (no remote yet). Single-binary (Node SEA/Bun) judged risky (WASM assets, node:sqlite, V8 flag).
 
 ## 9. Marketing website (separate project)
 
 - Location: `~/projects/nxcode-site` (Astro 7, static; separate git init, nothing committed). Domain: **nxcode.parikshithv.in** (`site` set in `astro.config.mjs`). Not deployed.
 - User rules: content short and to the point, **no technical specifics** about the project; design inspired by graphite.com's feel (dark, glow, scroll-driven) **without copying content or logo**; as creative as possible in design and interactions.
 - Components (`src/components/`): `Nav` (floating, condenses on scroll), `Logo`, `HeroGraph` (canvas flow map: particles, hover-lights path, click burst, drag), `ProductMock` (3D-tilted app window flattening on scroll), `Features` (sticky scroll story, 6 animated scenes), `Terminal` (self-typing session + "any stack" marquee), `GetStarted` (steps + copy button), `Footer` (cursor-lit outline wordmark). Layout `src/layouts/Base.astro` (Geist fonts self-hosted via @fontsource, global styles, cursor glow, reveal-on-scroll). Dark only; reduced-motion respected.
-- Site shows `npm i -g nx-code`, which only works after npm publish.
+- Site shows `npm i -g flocode`, which only works after npm publish.
 - Run: `npm run dev` / `npm run build` → `dist/`; deploy to any static host + CNAME `nxcode`.
 
 ## 10. Related user context

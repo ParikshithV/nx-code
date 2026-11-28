@@ -1,5 +1,5 @@
 import path from 'node:path';
-import type { EdgeKind, Graph, GraphEdge, GraphNode } from '@nx-code/protocol';
+import type { EdgeKind, Graph, GraphEdge, GraphNode } from '@flocode/protocol';
 import { isRouteLike, type DefFact, type FileFacts } from './extract.js';
 
 const HTTP_VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'del', 'head', 'options', 'all', 'any']);

@@ -15,7 +15,7 @@ import {
   type ProjectInfo,
   type ProviderId,
   type ProviderInfo,
-} from '@nx-code/protocol';
+} from '@flocode/protocol';
 import { ExploreTab, type ExploreContext, type ExploreRequest } from './explore.js';
 import { Scroll, useLineInput, useSize, wrap } from './ui.js';
 import { COMMAND_HELP, parseCommand } from './views.js';
@@ -28,7 +28,7 @@ const tabsFor = (ai?: AiState): Tab[] => (ai?.active ? ['explore', 'agent', 'edi
 export interface Connection {
   /** base URL the daemon is reached at from here (localhost, or an SSH tunnel) */
   url: string;
-  /** set when working on another machine (nx-code connect / --url) */
+  /** set when working on another machine (flocode connect / --url) */
   remote?: { host: string; root: string };
   /** running on a remote machine inside SSH: how to forward the web port from the laptop */
   tunnelHint?: string;
@@ -302,10 +302,10 @@ function ContainerTab({ client, project, active, height, width }: { client: NxCl
   if (project.settings.mode !== 'container') {
     return (
       <Box flexDirection="column">
-        <Text>This project is in IDE mode: nx-code maps and explains the code, nothing runs.</Text>
+        <Text>This project is in IDE mode: flocode maps and explains the code, nothing runs.</Text>
         <Text dimColor>Container mode gives the project its own Docker/Podman container (project mounted at /workspace),</Text>
         <Text dimColor>runs the app there with its ports published, and lets agents run tests and commands inside it.</Text>
-        <Text dimColor>Configure image/setup/run/ports in .nxcode.json. Runtime: {st?.runtime ?? 'not found'}.</Text>
+        <Text dimColor>Configure image/setup/run/ports in .flocode.json. Runtime: {st?.runtime ?? 'not found'}.</Text>
         <Text> </Text>
         <Text color="cyan">c — switch to container mode</Text>
         {msg ? <Text color="yellow">{msg}</Text> : null}
@@ -385,7 +385,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
       try {
         const { path } = await client.call('web.link', { projectId, nodeId: c.nodeId, flow: c.flow });
         const lines = [`${conn.url}${path}`];
-        if (conn.tunnelHint) lines.push('', 'This machine is remote. On your laptop, first run:', `  ${conn.tunnelHint}`, 'or connect in one step from the laptop:  nx-code connect <this-host> <dir>');
+        if (conn.tunnelHint) lines.push('', 'This machine is remote. On your laptop, first run:', `  ${conn.tunnelHint}`, 'or connect in one step from the laptop:  flocode connect <this-host> <dir>');
         else if (conn.remote) lines.push(`(reaches ${conn.remote.host} through the SSH tunnel)`);
         lines.push('', 'Click (or Ctrl/Cmd+click) to open. The link works once, for 10 minutes.');
         say(c.nodeName ? `web graph · ${c.nodeName}${c.flow ? ` · flow ${c.flow}` : ''}` : 'web graph', lines, 'cyan');
@@ -429,9 +429,9 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
           return say('MCP — the graph in your own agent', [
             m?.locked ? 'Closed: this daemon runs with AI locked off (--no-ai).' : m?.enabled ? 'On: Claude Code, Codex and other MCP clients can use the graph tools.' : 'Off: /mcp on to allow your MCP clients.',
             '',
-            'Set up once, in a shell:   nx-code mcp install',
+            'Set up once, in a shell:   flocode mcp install',
             'Then, in this project:     claude   (or codex) — they get graph_search, flow_trace, node_inspect…',
-            'nx-code\'s own AI is separate: /ai',
+            'flocode\'s own AI is separate: /ai',
           ]);
         }
         case 'ai': {
@@ -443,15 +443,15 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
               return say('AI', [(e as Error).message], 'red');
             }
           }
-          if (args[0] === 'setup') return say('AI setup', ['Quit (Ctrl+C) and run:  nx-code ai setup', 'or use the ⚙ in the web graph (/web).']);
+          if (args[0] === 'setup') return say('AI setup', ['Quit (Ctrl+C) and run:  flocode ai setup', 'or use the ⚙ in the web graph (/web).']);
           const a = ai;
           return say('AI', [
-            !a ? '…' : a.locked ? 'Locked off for this daemon (--no-ai).' : a.active ? `On · ${a.providers.map((p) => PROVIDER_LABEL[p.id]).join(', ')}` : a.providers.length ? 'Off · /ai on' : 'Not set up · nx-code ai setup',
-            'Nothing in nx-code needs AI: explore, flows, edits and the web graph are deterministic.',
+            !a ? '…' : a.locked ? 'Locked off for this daemon (--no-ai).' : a.active ? `On · ${a.providers.map((p) => PROVIDER_LABEL[p.id]).join(', ')}` : a.providers.length ? 'Off · /ai on' : 'Not set up · flocode ai setup',
+            'Nothing in flocode needs AI: explore, flows, edits and the web graph are deterministic.',
           ]);
         }
         case 'agent':
-          if (!ai?.active) return say('agent', ['AI is off. /ai on, or set it up with `nx-code ai setup`.'], 'yellow');
+          if (!ai?.active) return say('agent', ['AI is off. /ai on, or set it up with `flocode ai setup`.'], 'yellow');
           return setTab('agent');
         case 'explore':
         case 'edits':
@@ -462,9 +462,9 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
             ? [`Connected to ${conn.remote.host}:${conn.remote.root} through SSH.`, 'Everything here (and /web links) runs on that machine.']
             : [
                 'From your laptop, work on a project on another machine:',
-                '  nx-code connect user@host ~/path/to/project',
-                'It starts nx-code there over SSH if needed, tunnels it, and opens this UI locally;',
-                '/web links then work on your laptop. Or just ssh in and run nx-code there.',
+                '  flocode connect user@host ~/path/to/project',
+                'It starts flocode there over SSH if needed, tunnels it, and opens this UI locally;',
+                '/web links then work on your laptop. Or just ssh in and run flocode there.',
               ]);
         case 'help':
           return say('commands (Ctrl+K)', COMMAND_HELP);
@@ -512,7 +512,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
       <Box justifyContent="space-between">
         <Text wrap="truncate">
           <Text bold color="cyan">
-            nx-code
+            flocode
           </Text>{' '}
           {project.name} <Text dimColor>[{project.settings.mode}]</Text>
           {project.indexing ? <Text color="yellow"> indexing…</Text> : null}

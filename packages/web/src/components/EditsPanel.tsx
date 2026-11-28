@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { EditProposal } from '@nx-code/protocol';
+import type { EditProposal } from '@flocode/protocol';
 import { client, nodeAt, select, setError, useStore } from '../store';
 
 export function EditsPanel() {

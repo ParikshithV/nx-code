@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
-import { KIND_GLYPH, truncate } from '@nx-code/protocol';
+import { KIND_GLYPH, truncate } from '@flocode/protocol';
 import { EDGE_COLOR, KIND_COLOR, computeView, dominantKind, layout, type ViewEdge, type ViewNode } from '../graphView';
 import { select, setFocus, toggleExpand, useStore, expandToLevel } from '../store';
 

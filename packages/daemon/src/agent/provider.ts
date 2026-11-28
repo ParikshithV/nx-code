@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AgentEvent, ProviderId, ProviderInfo } from '@nx-code/protocol';
+import type { AgentEvent, ProviderId, ProviderInfo } from '@flocode/protocol';
 
 export interface TurnInput {
   prompt: string;

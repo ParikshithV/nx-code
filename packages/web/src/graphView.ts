@@ -1,5 +1,5 @@
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { BOUNDARY_KINDS, type EdgeKind, type Graph, type GraphNode, type NodeKind } from '@nx-code/protocol';
+import { BOUNDARY_KINDS, type EdgeKind, type Graph, type GraphNode, type NodeKind } from '@flocode/protocol';
 import type { Focus } from './store';
 
 export interface ViewNode {

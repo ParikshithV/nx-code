@@ -4,9 +4,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-/** What `nx-code handshake` prints on the remote machine (last stdout line). */
+/** What `flocode handshake` prints on the remote machine (last stdout line). */
 export interface Handshake {
-  nxcode: 1;
+  flocode: 1;
   version: string;
   port: number;
   token: string;
@@ -31,12 +31,12 @@ export function shq(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
-const sshBin = () => process.env.NX_SSH ?? 'ssh';
+const sshBin = () => process.env.FLOCODE_SSH ?? 'ssh';
 
 /** One SSH connection is shared by the handshake and the tunnel, so you authenticate once. */
 function controlOpts(): string[] {
   if (process.platform === 'win32') return [];
-  const dir = path.join(os.tmpdir(), `nx-code-ssh-${os.userInfo().uid}`);
+  const dir = path.join(os.tmpdir(), `flocode-ssh-${os.userInfo().uid}`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return ['-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(dir, '%C')}`, '-o', 'ControlPersist=120'];
 }
@@ -59,7 +59,7 @@ async function waitHealthy(url: string, ms: number): Promise<boolean> {
   while (Date.now() < end) {
     try {
       const r = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1000) });
-      if (r.ok && ((await r.json()) as { name?: string }).name === 'nx-code') return true;
+      if (r.ok && ((await r.json()) as { name?: string }).name === 'flocode') return true;
     } catch {}
     await new Promise((r) => setTimeout(r, 200));
   }
@@ -67,7 +67,7 @@ async function waitHealthy(url: string, ms: number): Promise<boolean> {
 }
 
 /**
- * `nx-code connect [user@]host [dir]`: over SSH, make sure nx-code runs on the
+ * `flocode connect [user@]host [dir]`: over SSH, make sure flocode runs on the
  * remote machine and has the project, then forward its port to localhost.
  * The token travels inside the SSH channel and is only kept in memory here.
  */
@@ -75,7 +75,7 @@ export async function connectRemote(target: string, dir: string | undefined, opt
   if (!/^[A-Za-z0-9._@:%[\]-]+$/.test(target) || target.startsWith('-')) throw new Error(`Not an SSH destination: ${target}`);
   const log = opts.log ?? ((s: string) => process.stderr.write(s + '\n'));
   const base = [...controlOpts(), ...(opts.sshArgs ?? [])];
-  const remoteCmd = opts.remoteCmd ?? 'nx-code';
+  const remoteCmd = opts.remoteCmd ?? 'flocode';
   // a login shell, so PATH from the user's profile (nvm, ~/.local/bin…) applies
   const command = `sh -lc ${shq(`exec ${remoteCmd} handshake ${shq(dir ?? '.')}`)}`;
   log(`connecting to ${target}…`);
@@ -84,9 +84,9 @@ export async function connectRemote(target: string, dir: string | undefined, opt
     let buf = '';
     p.stdout.on('data', (d) => (buf += d));
     p.on('error', (e) => reject(new Error(`could not run ssh: ${e.message}`)));
-    p.on('exit', (code) => (code === 0 ? resolve(buf) : reject(new Error(code === 127 ? `nx-code was not found on ${target}. Install it there (npm i -g nx-code) or pass --remote-cmd.` : `ssh exited with ${code}`))));
+    p.on('exit', (code) => (code === 0 ? resolve(buf) : reject(new Error(code === 127 ? `flocode was not found on ${target}. Install it there (npm i -g flocode) or pass --remote-cmd.` : `ssh exited with ${code}`))));
   });
-  const line = out.trim().split('\n').reverse().find((l) => l.startsWith('{"nxcode"'));
+  const line = out.trim().split('\n').reverse().find((l) => l.startsWith('{"flocode"'));
   if (!line) throw new Error(`unexpected answer from ${target}: ${out.trim().slice(-300) || '(nothing)'}`);
   const hs = JSON.parse(line) as Handshake;
 

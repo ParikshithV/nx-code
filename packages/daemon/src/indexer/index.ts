@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { Graph } from '@nx-code/protocol';
+import type { Graph } from '@flocode/protocol';
 import type { Store } from '../store.js';
 import { extractFile, type FileFacts } from './extract.js';
 import { isIndexable, langForPath } from './languages.js';
@@ -30,7 +30,7 @@ const DEFAULT_IGNORE = [
   '.turbo/',
   '.gradle/',
   'Pods/',
-  '.nxcode/',
+  '.flocode/',
 ];
 const MAX_FILE_BYTES = 1_000_000;
 
@@ -247,7 +247,7 @@ export class Indexer {
       });
       this.watcher.on('error', () => this.unwatch());
     } catch (e) {
-      console.error('[nx-code] file watching unavailable:', (e as Error).message);
+      console.error('[flocode] file watching unavailable:', (e as Error).message);
     }
   }
 

@@ -1,4 +1,4 @@
-// Builds the publishable `nx-code` package:
+// Builds the publishable `flocode` package:
 //   dist/cli.js   — daemon + CLI + TUI + protocol, bundled (third-party deps stay external)
 //   dist/web/     — the web IDE
 import { execSync } from 'node:child_process';
@@ -12,7 +12,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const run = (cmd) => execSync(cmd, { cwd: root, stdio: 'inherit' });
 
 run('npx tsc -b packages/protocol packages/tui packages/daemon');
-run('npm run build -w @nx-code/web');
+run('npm run build -w @flocode/web');
 
 fs.rmSync(path.join(root, 'dist'), { recursive: true, force: true });
 await build({
@@ -30,4 +30,4 @@ await build({
 });
 fs.chmodSync(path.join(root, 'dist/cli.js'), 0o755);
 fs.cpSync(path.join(root, 'packages/web/dist'), path.join(root, 'dist/web'), { recursive: true });
-console.log(`built dist/cli.js and dist/web (nx-code ${pkg.version})`);
+console.log(`built dist/cli.js and dist/web (flocode ${pkg.version})`);

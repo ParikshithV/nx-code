@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PROVIDER_LABEL } from '@nx-code/protocol';
+import { PROVIDER_LABEL } from '@flocode/protocol';
 import { client, openProject, setError, useStore } from '../store';
 
 export function TopBar() {
@@ -31,7 +31,7 @@ export function TopBar() {
           <circle cx="23" cy="23" r="4" fill="#f78c6c" />
           <path d="M12.5 14.5 19.5 10.5M12.5 17.5 19.5 21.5" stroke="#8899aa" strokeWidth="2" />
         </svg>
-        nx-code
+        flocode
       </div>
       {adding ? (
         <form
@@ -41,7 +41,7 @@ export function TopBar() {
             void add();
           }}
         >
-          <input autoFocus value={path} onChange={(e) => setPath(e.target.value)} placeholder="/absolute/path/to/project on the nx-code machine" spellCheck={false} />
+          <input autoFocus value={path} onChange={(e) => setPath(e.target.value)} placeholder="/absolute/path/to/project on the flocode machine" spellCheck={false} />
           <button className="primary" type="submit" disabled={!path.trim()}>
             Open
           </button>
@@ -103,9 +103,9 @@ function AiSwitch() {
   };
   const unavailable = ai.providers.filter((p) => !p.available);
   const title = ai.locked
-    ? `AI is locked off for this daemon (${ai.locked === 'flag' ? '--no-ai' : 'NX_CODE_AI=off'})`
+    ? `AI is locked off for this daemon (${ai.locked === 'flag' ? '--no-ai' : 'FLOCODE_AI=off'})`
     : !ai.configured || !ai.providers.length
-      ? 'AI is not set up. nx-code works fully without it. Click to set it up.'
+      ? 'AI is not set up. flocode works fully without it. Click to set it up.'
       : `${ai.active ? 'AI on' : 'AI off'} · ${ai.providers.map((p) => PROVIDER_LABEL[p.id] + (p.available ? '' : ' (unavailable)')).join(', ')} · click to turn ${ai.active ? 'off' : 'on'}`;
   return (
     <span className="ai-switch">

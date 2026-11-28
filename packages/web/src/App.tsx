@@ -54,7 +54,7 @@ export function App() {
         <div className="panel-empty center">
           <h3>No projects yet</h3>
           <p>
-            Run <code>nx-code</code> inside a project directory, or pick "Open another project…" above.
+            Run <code>flocode</code> inside a project directory, or pick "Open another project…" above.
           </p>
         </div>
       ) : (

@@ -152,7 +152,7 @@ export type ProjectMode = 'ide' | 'container';
 export interface ContainerConfig {
   /** base image, used when no dockerfile is given */
   image?: string;
-  /** project-relative Dockerfile; built as nx-code/<project id> */
+  /** project-relative Dockerfile; built as flocode/<project id> */
   dockerfile?: string;
   /** run once after the container is created, e.g. "npm ci" */
   setup?: string;
@@ -209,7 +209,7 @@ export interface OpenAiCompatInfo {
   model: string;
   /** read the key from this environment variable of the daemon */
   apiKeyEnv?: string;
-  /** a key is stored in ~/.nx-code/config.json */
+  /** a key is stored in ~/.flocode/config.json */
   hasKey: boolean;
 }
 
@@ -222,7 +222,7 @@ export interface OpenAiCompatInput {
 }
 
 /**
- * The AI switch. nx-code works fully without AI: the graph, flows, inspector,
+ * The AI switch. flocode works fully without AI: the graph, flows, inspector,
  * editor, edits, containers and runtime overlay are deterministic. AI features
  * (agent chat, summaries, the MCP endpoint) exist only while `active`.
  */
@@ -233,7 +233,7 @@ export interface AiState {
   configured: boolean;
   /** the user's on/off switch */
   enabled: boolean;
-  /** forced off for this daemon by `--no-ai` / NX_CODE_AI=off; the switch cannot override it */
+  /** forced off for this daemon by `--no-ai` / FLOCODE_AI=off; the switch cannot override it */
   locked?: 'flag' | 'env';
   /** providers the user set up, with live availability */
   providers: ProviderInfo[];
@@ -246,11 +246,11 @@ export interface AiState {
 /**
  * The graph MCP endpoint for your own tools (Claude Code, Codex, any MCP client).
  * Separate from the AI switch: it serves plain graph data and runs no model.
- * nx-code's built-in agents use it too, but under their own token, governed by the AI switch.
+ * flocode's built-in agents use it too, but under their own token, governed by the AI switch.
  */
 export interface McpState {
   enabled: boolean;
-  /** closed by --no-ai / NX_CODE_AI=off */
+  /** closed by --no-ai / FLOCODE_AI=off */
   locked: boolean;
 }
 

@@ -1,12 +1,12 @@
 import fs from 'node:fs';
-import type { AiConfigureInput, AiState, McpState, OpenAiCompatInput, ProviderId, ProviderInfo } from '@nx-code/protocol';
-import { RpcError } from '@nx-code/protocol';
+import type { AiConfigureInput, AiState, McpState, OpenAiCompatInput, ProviderId, ProviderInfo } from '@flocode/protocol';
+import { RpcError } from '@flocode/protocol';
 import { ensureHome, paths } from './config.js';
 import { SECRET_ENV, type Provider } from './agent/provider.js';
 
 export const PROVIDER_IDS: ProviderId[] = ['claude', 'codex', 'openai'];
 
-/** ~/.nx-code/config.json → ai. Never holds secrets. */
+/** ~/.flocode/config.json → ai. Never holds secrets. */
 export interface AiConfig {
   configured: boolean;
   enabled: boolean;
@@ -16,7 +16,7 @@ export interface AiConfig {
   openai?: { baseUrl: string; model: string; apiKeyEnv?: string };
 }
 
-/** ~/.nx-code/secrets.json (mode 0600). Only the daemon process reads it. */
+/** ~/.flocode/secrets.json (mode 0600). Only the daemon process reads it. */
 interface Secrets {
   openaiApiKey?: string;
 }
@@ -157,7 +157,7 @@ export class AiManager {
   private mcpOn = readMcpEnabled();
 
   constructor(opts: { noAi?: boolean } = {}) {
-    const env = (process.env.NX_CODE_AI ?? '').toLowerCase();
+    const env = (process.env.FLOCODE_AI ?? '').toLowerCase();
     this.locked = opts.noAi ? 'flag' : ['off', '0', 'false', 'no'].includes(env) ? 'env' : undefined;
     this.syncSecretEnv();
   }
@@ -208,16 +208,16 @@ export class AiManager {
 
   requireActive() {
     if (this.active) return;
-    if (this.locked) throw new RpcError(423, `AI is turned off for this daemon (${this.locked === 'flag' ? '--no-ai' : 'NX_CODE_AI=off'}).`);
-    if (!this.cfg.configured || !this.cfg.providers.length) throw new RpcError(423, 'AI is not set up. Run `nx-code ai setup` or use the AI button in the web app.');
-    throw new RpcError(423, 'AI is switched off. Turn it on with `nx-code ai on` or the AI button.');
+    if (this.locked) throw new RpcError(423, `AI is turned off for this daemon (${this.locked === 'flag' ? '--no-ai' : 'FLOCODE_AI=off'}).`);
+    if (!this.cfg.configured || !this.cfg.providers.length) throw new RpcError(423, 'AI is not set up. Run `flocode ai setup` or use the AI button in the web app.');
+    throw new RpcError(423, 'AI is switched off. Turn it on with `flocode ai on` or the AI button.');
   }
 
   /** A ready provider. Throws unless AI is active and the provider was set up. */
   async provider(id?: ProviderId): Promise<Provider> {
     this.requireActive();
     const pid = id ?? this.defaultProvider();
-    if (!pid || !this.cfg.providers.includes(pid)) throw new RpcError(400, `${pid ?? 'That provider'} is not set up. Set it up in nx-code's AI settings.`);
+    if (!pid || !this.cfg.providers.includes(pid)) throw new RpcError(400, `${pid ?? 'That provider'} is not set up. Set it up in flocode's AI settings.`);
     const p = await this.load(pid);
     const info = p.info();
     if (!info.available) throw new RpcError(412, info.reason ?? `${pid} is not available`);
@@ -243,7 +243,7 @@ export class AiManager {
     if (!o) return undefined;
     if (o.apiKeyEnv) {
       const k = process.env[o.apiKeyEnv];
-      return { baseUrl: o.baseUrl, model: o.model, apiKey: k || undefined, missing: k ? undefined : `environment variable ${o.apiKeyEnv} is not set for the nx-code daemon` };
+      return { baseUrl: o.baseUrl, model: o.model, apiKey: k || undefined, missing: k ? undefined : `environment variable ${o.apiKeyEnv} is not set for the flocode daemon` };
     }
     return { baseUrl: o.baseUrl, model: o.model, apiKey: readSecrets().openaiApiKey };
   }
@@ -285,7 +285,7 @@ export class AiManager {
         if (o.apiKey !== undefined) {
           if (o.apiKey === '') delete secrets.openaiApiKey;
           else {
-            if (!ctx.loopback) throw new RpcError(403, 'For safety an API key can only be entered on the machine running nx-code (run `nx-code ai setup` there), or use an environment variable.');
+            if (!ctx.loopback) throw new RpcError(403, 'For safety an API key can only be entered on the machine running flocode (run `flocode ai setup` there), or use an environment variable.');
             secrets.openaiApiKey = checkKey(o.apiKey);
           }
         }
@@ -310,8 +310,8 @@ export class AiManager {
   }
 
   setEnabled(enabled: boolean): AiState {
-    if (enabled && this.locked) throw new RpcError(423, `AI is locked off for this daemon (${this.locked === 'flag' ? '--no-ai' : 'NX_CODE_AI=off'}). Restart it without that to turn AI on.`);
-    if (enabled && !this.cfg.providers.length) throw new RpcError(412, 'Set up an AI provider first (`nx-code ai setup`).');
+    if (enabled && this.locked) throw new RpcError(423, `AI is locked off for this daemon (${this.locked === 'flag' ? '--no-ai' : 'FLOCODE_AI=off'}). Restart it without that to turn AI on.`);
+    if (enabled && !this.cfg.providers.length) throw new RpcError(412, 'Set up an AI provider first (`flocode ai setup`).');
     this.cfg = { ...this.cfg, configured: true, enabled };
     writeAiConfig(this.cfg);
     return this.changed();
@@ -328,7 +328,7 @@ export class AiManager {
   }
 
   setMcpEnabled(enabled: boolean): McpState {
-    if (enabled && this.locked) throw new RpcError(423, 'MCP is closed because AI is locked off for this daemon (--no-ai / NX_CODE_AI=off).');
+    if (enabled && this.locked) throw new RpcError(423, 'MCP is closed because AI is locked off for this daemon (--no-ai / FLOCODE_AI=off).');
     this.mcpOn = enabled;
     writeMcpEnabled(enabled);
     return this.mcpState();

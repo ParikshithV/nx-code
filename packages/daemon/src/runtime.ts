@@ -1,4 +1,4 @@
-import type { RuntimeEdgeStats, RuntimeNodeStats } from '@nx-code/protocol';
+import type { RuntimeEdgeStats, RuntimeNodeStats } from '@flocode/protocol';
 import { normalizeRoute } from './indexer/link.js';
 import type { GraphIndex } from './query.js';
 import type { Store } from './store.js';

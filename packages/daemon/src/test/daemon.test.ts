@@ -6,12 +6,12 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { NxClient } from '@nx-code/protocol';
+import { NxClient } from '@flocode/protocol';
 
 // isolated home + a tiny project, then the real server over WebSocket/HTTP
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-home-'));
 const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-proj-'));
-process.env.NX_CODE_HOME = home;
+process.env.FLOCODE_HOME = home;
 fs.writeFileSync(path.join(proj, 'server.ts'), 'app.get("/hello", (req, res) => { res.send(greet(req.query.name)) })\nexport function greet(n: string) { return "hi " + n }\n');
 fs.writeFileSync(path.join(proj, 'client.py'), 'import requests\ndef call():\n    return requests.get("http://localhost:3000/hello")\n');
 
@@ -145,7 +145,7 @@ test('API keys are stored privately and never leave the daemon', async () => {
   await assert.rejects(client.call('ai.configure', { providers: ['openai'], openai: { baseUrl: 'http://api.example.com/v1', model: 'm', apiKey: KEY } }), /https/);
   await assert.rejects(client.call('ai.configure', { providers: ['openai'], openai: { baseUrl: `https://u:${KEY}@api.example.com/v1`, model: 'm' } }), /not in the URL/);
   // a key from a non-loopback client is refused (plain ws:// would carry it over the network)
-  await assert.rejects(srv.hub.dispatch('ai.configure', { providers: ['openai'], openai: { baseUrl: fakeUrl, model: 'tiny', apiKey: KEY } }, { loopback: false }) as Promise<unknown>, /machine running nx-code/);
+  await assert.rejects(srv.hub.dispatch('ai.configure', { providers: ['openai'], openai: { baseUrl: fakeUrl, model: 'tiny', apiKey: KEY } }, { loopback: false }) as Promise<unknown>, /machine running flocode/);
 
   const st = await client.call('ai.configure', { providers: ['openai'], openai: { baseUrl: fakeUrl, model: 'tiny', apiKey: KEY } });
   assert.equal(st.active, true);
@@ -228,10 +228,10 @@ test('--no-ai locks AI off; removing a provider forgets its key', async () => {
   assert.equal(fs.existsSync(path.join(home, 'secrets.json')), false);
   assert.equal((await client.call('ai.get', {})).active, false);
   // a key in an env var is used by the daemon but never handed to the claude/codex subprocesses
-  process.env.NX_TEST_OPENAI_KEY = KEY;
-  await client.call('ai.configure', { providers: ['openai'], openai: { baseUrl: fakeUrl, model: 'tiny', apiKeyEnv: 'NX_TEST_OPENAI_KEY' } });
+  process.env.FLOCODE_TEST_OPENAI_KEY = KEY;
+  await client.call('ai.configure', { providers: ['openai'], openai: { baseUrl: fakeUrl, model: 'tiny', apiKeyEnv: 'FLOCODE_TEST_OPENAI_KEY' } });
   const { childEnv } = await import('../agent/provider.js');
-  assert.equal(childEnv().NX_TEST_OPENAI_KEY, undefined);
+  assert.equal(childEnv().FLOCODE_TEST_OPENAI_KEY, undefined);
   fake.script.push(() => [{ content: 'OK' }]);
   assert.equal((await client.call('ai.test', { provider: 'openai' })).ok, true);
   assert.equal(fake.requests.at(-1)!.auth, `Bearer ${KEY}`);
@@ -280,8 +280,8 @@ test('web links are short, single-use and carry what the terminal shows', async 
 
 const cli = fileURLToPath(new URL('../cli.js', import.meta.url));
 
-test('nx-code mcp --stdio bridges Claude Code / Codex to the graph', async () => {
-  const child = spawn(process.execPath, [cli, 'mcp', '--stdio', proj, '--url', base, '--token', srv.hub.token], { env: { ...process.env, NX_CODE_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
+test('flocode mcp --stdio bridges Claude Code / Codex to the graph', async () => {
+  const child = spawn(process.execPath, [cli, 'mcp', '--stdio', proj, '--url', base, '--token', srv.hub.token], { env: { ...process.env, FLOCODE_HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] });
   let out = '';
   let err = '';
   child.stdout.on('data', (d) => (out += d));
@@ -297,7 +297,7 @@ test('nx-code mcp --stdio bridges Claude Code / Codex to the graph', async () =>
   };
   send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } });
   const init = await reply(1);
-  assert.equal(init.result.serverInfo.name, 'nx-code');
+  assert.equal(init.result.serverInfo.name, 'flocode');
   assert.match(init.result.instructions, /graph_search/);
   send({ jsonrpc: '2.0', method: 'notifications/initialized' });
   send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
@@ -308,7 +308,7 @@ test('nx-code mcp --stdio bridges Claude Code / Codex to the graph', async () =>
   child.kill();
 });
 
-test('nx-code connect: handshake and tunnel over (fake) ssh', async () => {
+test('flocode connect: handshake and tunnel over (fake) ssh', async () => {
   // stands in for ssh: runs the remote command locally, forwards -L ports, accepts -O
   const fake = path.join(home, 'fake-ssh.mjs');
   fs.writeFileSync(
@@ -322,7 +322,7 @@ else { const p = spawn('sh', ['-c', rest.slice(1).join(' ')], { stdio: 'inherit'
   );
   const ssh = path.join(home, 'ssh');
   fs.writeFileSync(ssh, `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`, { mode: 0o755 });
-  process.env.NX_SSH = ssh;
+  process.env.FLOCODE_SSH = ssh;
   const { connectRemote } = await import('../remote.js');
   const logs: string[] = [];
   const sess = await connectRemote('dev@box', proj, { remoteCmd: `${process.execPath} ${cli}`, log: (l) => logs.push(l) });
@@ -336,13 +336,13 @@ else { const p = spawn('sh', ['-c', rest.slice(1).join(' ')], { stdio: 'inherit'
     remote.close();
   } finally {
     sess.close();
-    delete process.env.NX_SSH;
+    delete process.env.FLOCODE_SSH;
   }
   await assert.rejects(connectRemote('-oProxyCommand=evil', proj), /Not an SSH destination/);
 });
 
 test('TUI views: commands and the flow pipeline', async () => {
-  const { parseCommand, pipelineLines } = await import('@nx-code/tui');
+  const { parseCommand, pipelineLines } = await import('@flocode/tui');
   assert.deepEqual(parseCommand('/trace up createUser'), { name: 'trace', raw: 'trace', args: ['up', 'createUser'] });
   assert.equal(parseCommand('s greet').name, 'search');
   assert.equal(parseCommand('/nope').name, undefined);

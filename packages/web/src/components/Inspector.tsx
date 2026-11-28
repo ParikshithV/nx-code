@@ -3,7 +3,7 @@ import CodeMirror, { EditorView, type ReactCodeMirrorRef } from '@uiw/react-code
 import { languages } from '@codemirror/language-data';
 import { LanguageDescription, type LanguageSupport } from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { KIND_GLYPH, PROVIDER_LABEL, structuralSummary, truncate, type GraphNode, type NodeRef, type ProviderId } from '@nx-code/protocol';
+import { KIND_GLYPH, PROVIDER_LABEL, structuralSummary, truncate, type GraphNode, type NodeRef, type ProviderId } from '@flocode/protocol';
 import { KIND_COLOR } from '../graphView';
 import { addToAgentContext, client, select, setError, traceFlow, useStore } from '../store';
 

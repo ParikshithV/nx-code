@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import type { AgentEvent, AgentSessionInfo, ProviderId } from '@nx-code/protocol';
-import { RpcError } from '@nx-code/protocol';
+import type { AgentEvent, AgentSessionInfo, ProviderId } from '@flocode/protocol';
+import { RpcError } from '@flocode/protocol';
 import type { Hub } from '../hub.js';
 import { systemPrompt } from './tools.js';
 

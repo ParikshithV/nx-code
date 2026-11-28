@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NxClient, type ProjectInfo } from '@nx-code/protocol';
+import { NxClient, type ProjectInfo } from '@flocode/protocol';
 import { DEFAULT_PORT, VERSION, ensureHome, getToken, paths, readDaemonFile } from './config.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -11,29 +11,29 @@ const SELF = fileURLToPath(import.meta.url);
 /** The grammar WASM modules make V8's optimising tiers use gigabytes; the baseline compiler is enough. */
 const V8_FLAGS = ['--liftoff-only'];
 
-const HELP = `nx-code ${VERSION} — see how a codebase works, from the terminal (web graph and AI optional)
+const HELP = `flocode ${VERSION} — see how a codebase works, from the terminal (web graph and AI optional)
 
 Usage:
-  nx-code [dir]                  open dir (default: .) in the terminal UI — the main way in
-  nx-code web [dir]              print a link to the web graph (and open it when local)
-  nx-code connect <host> [dir]   work on a project on another machine over SSH (host = [user@]host)
-  nx-code mcp                    MCP status and how to use the graph from Claude Code / Codex
-  nx-code mcp install            register nx-code with Claude Code and/or Codex (--client claude|codex)
-  nx-code mcp on | off           allow / block your own MCP clients
-  nx-code mcp --stdio [dir]      stdio MCP server (what Claude Code / Codex launch)
-  nx-code ai [setup | on | off]  AI setup and switch (nothing needs AI)
-  nx-code status | stop | serve | token
+  flocode [dir]                  open dir (default: .) in the terminal UI — the main way in
+  flocode web [dir]              print a link to the web graph (and open it when local)
+  flocode connect <host> [dir]   work on a project on another machine over SSH (host = [user@]host)
+  flocode mcp                    MCP status and how to use the graph from Claude Code / Codex
+  flocode mcp install            register flocode with Claude Code and/or Codex (--client claude|codex)
+  flocode mcp on | off           allow / block your own MCP clients
+  flocode mcp --stdio [dir]      stdio MCP server (what Claude Code / Codex launch)
+  flocode ai [setup | on | off]  AI setup and switch (nothing needs AI)
+  flocode status | stop | serve | token
 
 Options:
   --container | --ide      project mode (IDE mode, the default, runs nothing)
   --port <n>               daemon port (default ${DEFAULT_PORT})
   --host <addr>            bind address for serve (default 127.0.0.1)
-  --url <u> --token <t>    use a daemon you reach directly (or NX_CODE_URL / NX_CODE_TOKEN); prefer \`connect\`
-  --remote-cmd <cmd>       how to run nx-code on the remote host (connect; default "nx-code")
+  --url <u> --token <t>    use a daemon you reach directly (or FLOCODE_URL / FLOCODE_TOKEN); prefer \`connect\`
+  --remote-cmd <cmd>       how to run flocode on the remote host (connect; default "flocode")
   --ssh "<args>"           extra ssh arguments (connect), e.g. --ssh "-p 2222 -i ~/.ssh/key"
   --web                    connect: keep the tunnel open and print the web link instead of the terminal UI
   --open                   web: also open the link in the browser
-  --no-ai                  start the daemon with AI (and MCP) locked off (or NX_CODE_AI=off)
+  --no-ai                  start the daemon with AI (and MCP) locked off (or FLOCODE_AI=off)
   --no-setup               don't offer AI setup on first run
 `;
 
@@ -70,7 +70,7 @@ async function health(url: string): Promise<{ ok: boolean; version?: string; pid
     const r = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1500) });
     if (!r.ok) return undefined;
     const j = (await r.json()) as { ok: boolean; name?: string; version?: string; pid?: number };
-    return j.name === 'nx-code' ? j : undefined;
+    return j.name === 'flocode' ? j : undefined;
   } catch {
     return undefined;
   }
@@ -78,11 +78,11 @@ async function health(url: string): Promise<{ ok: boolean; version?: string; pid
 
 /** Returns the base URL of a running daemon, starting one in the background if needed. */
 async function ensureDaemon(flags: Args['flags']): Promise<{ url: string; token: string }> {
-  const remote = (flags.url as string) ?? process.env.NX_CODE_URL;
+  const remote = (flags.url as string) ?? process.env.FLOCODE_URL;
   if (remote) {
-    const token = (flags.token as string) ?? process.env.NX_CODE_TOKEN;
-    if (!token) throw new Error('--url needs --token (or NX_CODE_TOKEN). Run `nx-code token` on the remote machine.');
-    if (!(await health(remote.replace(/\/$/, '')))) throw new Error(`No nx-code daemon answering at ${remote}`);
+    const token = (flags.token as string) ?? process.env.FLOCODE_TOKEN;
+    if (!token) throw new Error('--url needs --token (or FLOCODE_TOKEN). Run `flocode token` on the remote machine.');
+    if (!(await health(remote.replace(/\/$/, '')))) throw new Error(`No flocode daemon answering at ${remote}`);
     return { url: remote.replace(/\/$/, ''), token };
   }
   ensureHome();
@@ -92,8 +92,8 @@ async function ensureDaemon(flags: Args['flags']): Promise<{ url: string; token:
     const url = `http://127.0.0.1:${df.port}`;
     const h = await health(url);
     if (h) {
-      if (h.version !== VERSION) console.error(`note: daemon is version ${h.version}, this CLI is ${VERSION}. Run \`nx-code stop\` to restart it.`);
-      if (flags['no-ai']) console.error('note: the daemon is already running, so --no-ai has no effect. Use `nx-code ai off`, or `nx-code stop` and start again with --no-ai.');
+      if (h.version !== VERSION) console.error(`note: daemon is version ${h.version}, this CLI is ${VERSION}. Run \`flocode stop\` to restart it.`);
+      if (flags['no-ai']) console.error('note: the daemon is already running, so --no-ai has no effect. Use `flocode ai off`, or `flocode stop` and start again with --no-ai.');
       return { url, token };
     }
   }
@@ -124,7 +124,7 @@ async function connect(flags: Args['flags']) {
 }
 
 async function openProject(client: NxClient, dir: string | undefined, flags: Args['flags']): Promise<ProjectInfo> {
-  const remote = !!((flags.url as string) ?? process.env.NX_CODE_URL);
+  const remote = !!((flags.url as string) ?? process.env.FLOCODE_URL);
   const root = remote ? (dir ?? '.') : path.resolve(dir ?? '.');
   let p = await client.call('projects.add', { root });
   if (flags.container || flags.ide) {
@@ -142,7 +142,7 @@ async function maybeOnboard(client: NxClient, flags: Args['flags']) {
   try {
     await runSetup(client, { firstRun: true });
   } catch (e) {
-    console.error(`AI setup skipped: ${(e as Error).message}. nx-code works without AI; run \`nx-code ai setup\` later.`);
+    console.error(`AI setup skipped: ${(e as Error).message}. flocode works without AI; run \`flocode ai setup\` later.`);
   }
 }
 
@@ -168,9 +168,9 @@ async function printWebLink(client: NxClient, url: string, projectId: string, fl
   const port = Number(new URL(url).port || 80);
   if (!opts.remote && inSshSession()) {
     console.log(`  this machine is remote — on your laptop run:  ${sshTunnelHint(port)}`);
-    console.log(`  (or from your laptop, in one step:  nx-code connect <this-host> <dir>)`);
+    console.log(`  (or from your laptop, in one step:  flocode connect <this-host> <dir>)`);
   } else if (flags.open && !opts.remote) openBrowser(link);
-  console.log('  the link works once and for 10 minutes; `nx-code web` prints a fresh one.');
+  console.log('  the link works once and for 10 minutes; `flocode web` prints a fresh one.');
 }
 
 async function main() {
@@ -189,8 +189,8 @@ async function main() {
         return;
       }
       const { serve } = await import('./server.js');
-      const host = String(flags.host ?? process.env.NX_CODE_HOST ?? '127.0.0.1');
-      let port = Number(flags.port ?? process.env.NX_CODE_PORT ?? DEFAULT_PORT);
+      const host = String(flags.host ?? process.env.FLOCODE_HOST ?? '127.0.0.1');
+      let port = Number(flags.port ?? process.env.FLOCODE_PORT ?? DEFAULT_PORT);
       let srv: Awaited<ReturnType<typeof serve>>;
       try {
         srv = await serve({ host, port, webDir: webDir(), noAi: !!flags['no-ai'] });
@@ -199,10 +199,10 @@ async function main() {
         port = 0;
         srv = await serve({ host, port, webDir: webDir(), noAi: !!flags['no-ai'] });
       }
-      console.log(`[nx-code] ${VERSION} listening on http://${host}:${srv.hub.port} (pid ${process.pid})`);
+      console.log(`[flocode] ${VERSION} listening on http://${host}:${srv.hub.port} (pid ${process.pid})`);
       const { describeAi } = await import('./setup.js');
-      console.log(`[nx-code] AI: ${describeAi(srv.hub.ai.state())}`);
-      if (host !== '127.0.0.1' && host !== 'localhost') console.log('[nx-code] remote access is on: clients need the token from `nx-code token`.');
+      console.log(`[flocode] AI: ${describeAi(srv.hub.ai.state())}`);
+      if (host !== '127.0.0.1' && host !== 'localhost') console.log('[flocode] remote access is on: clients need the token from `flocode token`.');
       const stop = async () => {
         await srv.close();
         process.exit(0);
@@ -213,16 +213,16 @@ async function main() {
     }
     case 'stop': {
       const df = readDaemonFile();
-      if (!df || !(await health(`http://127.0.0.1:${df.port}`))) return console.log('nx-code daemon is not running.');
+      if (!df || !(await health(`http://127.0.0.1:${df.port}`))) return console.log('flocode daemon is not running.');
       process.kill(df.pid, 'SIGTERM');
-      return console.log(`Stopped nx-code daemon (pid ${df.pid}).`);
+      return console.log(`Stopped flocode daemon (pid ${df.pid}).`);
     }
     case 'token':
       return console.log(getToken());
     case 'status': {
       const df = readDaemonFile();
       const h = df ? await health(`http://127.0.0.1:${df.port}`) : undefined;
-      if (!df || !h) return console.log('nx-code daemon is not running.');
+      if (!df || !h) return console.log('flocode daemon is not running.');
       const { client } = await connect(flags);
       const info = await client.call('daemon.info', {});
       const projects = await client.call('projects.list', {});
@@ -241,10 +241,10 @@ async function main() {
       try {
         const sub = pos[1] ?? 'status';
         if (sub === 'setup') {
-          if (!process.stdin.isTTY) throw new Error('`nx-code ai setup` needs an interactive terminal.');
+          if (!process.stdin.isTTY) throw new Error('`flocode ai setup` needs an interactive terminal.');
           await runSetup(client);
         } else if (sub === 'on' || sub === 'off') await client.call('ai.setEnabled', { enabled: sub === 'on' });
-        else if (sub !== 'status') throw new Error(`unknown: nx-code ai ${sub} (use setup, on, off)`);
+        else if (sub !== 'status') throw new Error(`unknown: flocode ai ${sub} (use setup, on, off)`);
         console.log(`AI: ${describeAi(await client.call('ai.get', {}))}`);
       } finally {
         client.close();
@@ -266,7 +266,7 @@ async function main() {
       if (sub === 'install') {
         const { installMcp } = await import('./mcp-stdio.js');
         for (const l of installMcp(SELF, flags.client as string | undefined)) console.log(l);
-        console.log('The server starts nx-code on demand and uses the project directory the client runs in.');
+        console.log('The server starts flocode on demand and uses the project directory the client runs in.');
         return;
       }
       const { url, client } = await connect(flags);
@@ -276,11 +276,11 @@ async function main() {
         console.log(`MCP: ${describeMcp(info.mcp)}\n`);
         const { stdioCommand } = await import('./mcp-stdio.js');
         console.log('Use the graph from your own agent:');
-        console.log('  nx-code mcp install             # registers with Claude Code and/or Codex (stdio, no token needed)');
+        console.log('  flocode mcp install             # registers with Claude Code and/or Codex (stdio, no token needed)');
         console.log(`  or add it by hand:              ${stdioCommand(SELF).map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')}`);
         if (dir || !sub) {
           const p = await openProject(client, dir, flags);
-          console.log(`\nHTTP endpoint for ${p.root} (streamable HTTP, header "Authorization: Bearer <token>"; \`nx-code token\` prints it):`);
+          console.log(`\nHTTP endpoint for ${p.root} (streamable HTTP, header "Authorization: Bearer <token>"; \`flocode token\` prints it):`);
           console.log(`  ${url}/mcp/${p.id}`);
         }
       } finally {
@@ -289,17 +289,17 @@ async function main() {
       return;
     }
     case 'handshake': {
-      // run on the remote machine by `nx-code connect`; the last stdout line is the answer
+      // run on the remote machine by `flocode connect`; the last stdout line is the answer
       const { url, token, client } = await connect(flags);
       const p = await openProject(client, pos[1], flags);
       client.close();
-      const hs = { nxcode: 1, version: VERSION, port: Number(new URL(url).port), token, projectId: p.id, root: p.root, name: p.name };
+      const hs = { flocode: 1, version: VERSION, port: Number(new URL(url).port), token, projectId: p.id, root: p.root, name: p.name };
       process.stdout.write(JSON.stringify(hs) + '\n');
       return;
     }
     case 'connect': {
       const host = pos[1];
-      if (!host) throw new Error('usage: nx-code connect [user@]host [dir]');
+      if (!host) throw new Error('usage: flocode connect [user@]host [dir]');
       const { connectRemote } = await import('./remote.js');
       const sess = await connectRemote(host, pos[2], {
         remoteCmd: flags['remote-cmd'] as string | undefined,
@@ -307,7 +307,7 @@ async function main() {
       });
       const cleanup = () => sess.close();
       process.on('exit', cleanup);
-      if (sess.version !== VERSION) console.error(`note: ${host} runs nx-code ${sess.version}, this machine ${VERSION}.`);
+      if (sess.version !== VERSION) console.error(`note: ${host} runs flocode ${sess.version}, this machine ${VERSION}.`);
       const client = new NxClient({ url: sess.url.replace(/^http/, 'ws') + '/rpc', token: sess.token, reconnect: false });
       await client.connect();
       console.error(`connected: ${host}:${sess.root} (tunnel ${sess.url})`);
@@ -321,7 +321,7 @@ async function main() {
       }
       await maybeOnboard(client, flags);
       client.close();
-      const { runTui } = await import('@nx-code/tui');
+      const { runTui } = await import('@flocode/tui');
       await runTui({ url: sess.url, token: sess.token, projectId: sess.projectId, remote: { host, root: sess.root } });
       cleanup();
       return;
@@ -329,7 +329,7 @@ async function main() {
     case 'web': {
       const { url, client } = await connect(flags);
       const p = await openProject(client, pos[1], flags);
-      console.log(`nx-code: ${p.root} [${p.settings.mode} mode]`);
+      console.log(`flocode: ${p.root} [${p.settings.mode} mode]`);
       await printWebLink(client, url, p.id, flags);
       client.close();
       return;
@@ -342,15 +342,15 @@ async function main() {
       const p = await openProject(client, pos[1], flags);
       if (!interactive) {
         // scripts and pipes: no terminal UI, just say where things are
-        console.log(`nx-code: ${p.root} [${p.settings.mode} mode] — run it in a terminal for the terminal UI`);
+        console.log(`flocode: ${p.root} [${p.settings.mode} mode] — run it in a terminal for the terminal UI`);
         await printWebLink(client, url, p.id, { ...flags, 'no-open': true });
         client.close();
         return;
       }
       client.close();
-      const { runTui } = await import('@nx-code/tui');
+      const { runTui } = await import('@flocode/tui');
       const { sshTunnelHint } = await import('./remote.js');
-      const remoteUrl = !!((flags.url as string) ?? process.env.NX_CODE_URL);
+      const remoteUrl = !!((flags.url as string) ?? process.env.FLOCODE_URL);
       await runTui({ url, token, projectId: p.id, tunnelHint: remoteUrl ? undefined : sshTunnelHint(Number(new URL(url).port)), remote: remoteUrl ? { host: new URL(url).host, root: p.root } : undefined });
       return;
     }
@@ -358,10 +358,10 @@ async function main() {
 }
 
 function describeMcp(m: { enabled: boolean; locked: boolean }): string {
-  return m.locked ? 'closed (daemon runs with --no-ai)' : m.enabled ? 'on — your MCP clients can use the graph (`nx-code mcp off` to block)' : 'off (`nx-code mcp on`)';
+  return m.locked ? 'closed (daemon runs with --no-ai)' : m.enabled ? 'on — your MCP clients can use the graph (`flocode mcp off` to block)' : 'off (`flocode mcp on`)';
 }
 
 main().catch((e) => {
-  console.error(`nx-code: ${(e as Error).message}`);
+  console.error(`flocode: ${(e as Error).message}`);
   process.exit(1);
 });

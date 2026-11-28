@@ -1,5 +1,5 @@
 import { query, type Options, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { ProviderInfo } from '@nx-code/protocol';
+import type { ProviderInfo } from '@flocode/protocol';
 import { VERSION } from '../config.js';
 import { childEnv, findCli, truncateOutput, type Provider, type TurnInput } from './provider.js';
 
@@ -12,13 +12,13 @@ const READ_TOOLS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'TodoWrite'
  */
 export class ClaudeProvider implements Provider {
   readonly id = 'claude' as const;
-  private cli = findCli('claude', 'NX_CLAUDE_PATH');
+  private cli = findCli('claude', 'FLOCODE_CLAUDE_PATH');
 
   info(): ProviderInfo {
-    this.cli ??= findCli('claude', 'NX_CLAUDE_PATH');
+    this.cli ??= findCli('claude', 'FLOCODE_CLAUDE_PATH');
     return this.cli
       ? { id: 'claude', available: true, cliPath: this.cli }
-      : { id: 'claude', available: false, reason: 'claude CLI not found. Install Claude Code (https://claude.com/claude-code) or set NX_CLAUDE_PATH.' };
+      : { id: 'claude', available: false, reason: 'claude CLI not found. Install Claude Code (https://claude.com/claude-code) or set FLOCODE_CLAUDE_PATH.' };
   }
 
   private baseOptions(cwd: string, abortController: AbortController, model?: string): Options {
@@ -29,7 +29,7 @@ export class ClaudeProvider implements Provider {
       pathToClaudeCodeExecutable: info.cliPath,
       abortController,
       model,
-      env: childEnv({ CLAUDE_AGENT_SDK_CLIENT_APP: `nx-code/${VERSION}` }),
+      env: childEnv({ CLAUDE_AGENT_SDK_CLIENT_APP: `flocode/${VERSION}` }),
     };
   }
 
