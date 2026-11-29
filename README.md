@@ -97,15 +97,18 @@ When stdout isn't a terminal, `flocode [dir]` prints the project and a web link 
 
 ## Terminal UI
 
+Explore opens on a list of everything worth starting from (routes, tables, services, env vars, files), with a live preview of the highlighted item. `?` lists every key for the view you're in.
+
 | Key | Action |
 |---|---|
-| *type* · `Enter` | Search · inspect a node (incoming → node → outgoing) |
-| `←` `→` / `↑` `↓` | Pick a side / pick a neighbour |
-| `Enter` / `Esc` | Walk to the neighbour / walk back |
-| `f` / `u` | Flow from here / flow leading here |
-| `r` | Reverse a flow |
+| `↑` `↓` · `/` | Move through the list (the preview follows) · filter it |
+| `Enter` / `Esc` | Open it, or walk to a neighbour / walk back |
+| `←` `→` · `Tab` | In a node: pick a side · move to its contents and tests |
+| `f` / `u` | Flow from here / flow leading here (`r` reverses it) |
 | `w` | One-time web link for the current view (valid once, 10 min) |
-| `:` · `Ctrl+K` · `/` | Command palette: `search`, `open`, `trace`, `web`, `mcp`, `ai`, `connect`, `help` |
+| `1` `2` `3` `4` | Explore · edits (diff beside the list, `a` apply, `r` reject) · run · agent |
+| `:` · `Ctrl+K` | Command palette: `search`, `open`, `trace`, `web`, `mcp`, `ai`, `connect`, `help` |
+| `?` · `q` | All keys for this view · quit |
 
 ## MCP: give your agent the graph
 

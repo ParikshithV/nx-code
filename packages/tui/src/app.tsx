@@ -18,12 +18,13 @@ import {
 } from '@flocode/protocol';
 import { ExploreTab, type ExploreContext, type ExploreRequest } from './explore.js';
 import { CommandBar, paletteHeight } from './command.js';
-import { BORDER, Hints, InputText, Scroll, THEME, useLineInput, useSize, wrap } from './ui.js';
+import { BORDER, Hints, InputText, Scroll, THEME, clip, useLineInput, useSize, wrap } from './ui.js';
 import { COMMAND_HELP, parseCommand } from './views.js';
 
 type Tab = 'explore' | 'agent' | 'edits' | 'container';
-/** Explore is home; the agent tab exists only while AI is on */
-const tabsFor = (ai?: AiState): Tab[] => (ai?.active ? ['explore', 'agent', 'edits', 'container'] : ['explore', 'edits', 'container']);
+/** Explore is home; the agent tab exists only while AI is on, and comes last so the other numbers never move */
+const tabsFor = (ai?: AiState): Tab[] => (ai?.active ? ['explore', 'edits', 'container', 'agent'] : ['explore', 'edits', 'container']);
+const TAB_LABEL: Record<Tab, string> = { explore: 'explore', edits: 'edits', container: 'run', agent: 'agent' };
 
 /** How this terminal reaches the daemon: for links and the status bar. */
 export interface Connection {
@@ -49,7 +50,7 @@ function eventLines(events: AgentEvent[], width: number) {
       const first = e.output.split('\n').find((x) => x.trim()) ?? '';
       lines.push({ text: truncate(`    ↳ ${first}`, width), color: e.isError ? 'red' : 'gray', dim: !e.isError });
     } else if (e.type === 'highlight') lines.push({ text: truncate(`  ◎ highlighted ${e.nodeIds.length} node(s)${e.note ? `: ${e.note}` : ''}`, width), color: THEME.io, dim: true });
-    else if (e.type === 'edit_proposed') lines.push({ text: `  ✎ edit proposed for ${e.path} — review in the Edits tab (3)`, color: 'green' });
+    else if (e.type === 'edit_proposed') lines.push({ text: `  ✎ edit proposed for ${e.path} — press 2 to review`, color: 'green' });
     else if (e.type === 'done') {
       if (e.error) lines.push({ text: `  ✗ ${e.error}`, color: 'red' });
       else if (e.costUsd) lines.push({ text: `  ✓ done ($${e.costUsd.toFixed(4)})`, dim: true });
@@ -182,7 +183,7 @@ function AgentTab({
       ) : (
         <Box height={bodyH} flexDirection="column">
           <Text color={THEME.muted}>Ask about the code, e.g. "what happens when a request hits /api/login?"</Text>
-          <Text color={THEME.muted}>Proposed changes land in Edits for approval. / opens commands.</Text>
+          <Text color={THEME.muted}>Proposed changes land in edits (press 2 from any other view). / opens commands.</Text>
         </Box>
       )}
       {focus.length ? <Text color={THEME.io} wrap="truncate">context: {focus.map((n) => `${KIND_GLYPH[n.kind]} ${n.name}`).join(', ')}</Text> : null}
@@ -216,15 +217,15 @@ function EditsTab({ client, project, active, height, width }: { client: NxClient
   const cur = edits[sel];
   useInput(
     (inp, key) => {
-      if (key.upArrow) view ? setScroll((s) => Math.max(0, s - 1)) : setSel((s) => Math.max(0, s - 1));
-      else if (key.downArrow) view ? setScroll((s) => s + 1) : setSel((s) => Math.min(edits.length - 1, s + 1));
+      if (key.upArrow || inp === 'k') view ? setScroll((s) => Math.max(0, s - 1)) : (setSel((s) => Math.max(0, s - 1)), setScroll(0));
+      else if (key.downArrow || inp === 'j') view ? setScroll((s) => s + 1) : (setSel((s) => Math.min(edits.length - 1, s + 1)), setScroll(0));
       else if (key.pageDown) setScroll((s) => s + height - 4);
       else if (key.pageUp) setScroll((s) => Math.max(0, s - height + 4));
       else if (key.return) {
         setView(true);
         setScroll(0);
       } else if (key.escape) setView(false);
-      else if (cur && cur.status === 'pending' && (inp === 'a' || inp === 'r')) {
+      else if (cur && cur.status === 'pending' && !key.ctrl && !key.meta && (inp === 'a' || inp === 'r')) {
         client.call(inp === 'a' ? 'edits.approve' : 'edits.reject', { editId: cur.id }).then(
           (e) => setMsg(`${e.path}: ${e.status}${e.error ? ` — ${e.error}` : ''}`),
           (e) => setMsg(e.message),
@@ -235,36 +236,66 @@ function EditsTab({ client, project, active, height, width }: { client: NxClient
   );
 
   const color = (s: EditProposal['status']) => (s === 'pending' ? 'yellow' : s === 'applied' ? 'green' : s === 'conflict' ? 'red' : 'gray');
+  const diffLines = (e: EditProposal, w: number) =>
+    e.diff
+      .split('\n')
+      .filter((l) => !/^(={3,}|-{3} |\+{3} |Index: )/.test(l))
+      .map((l) => ({
+        text: clip(l, w),
+        color: l.startsWith('+') ? 'green' : l.startsWith('-') ? 'red' : l.startsWith('@@') ? THEME.accent : undefined,
+      }));
+  const keys: [string, string][] = cur?.status === 'pending' ? [['a', 'apply'], ['r', 'reject']] : [];
   if (view && cur) {
-    const lines = cur.diff.split('\n').map((l) => ({
-      text: truncate(l, width - 2),
-      color: l.startsWith('+') && !l.startsWith('+++') ? 'green' : l.startsWith('-') && !l.startsWith('---') ? 'red' : l.startsWith('@@') ? THEME.accent : undefined,
-    }));
     return (
       <Box flexDirection="column">
         <Text bold wrap="truncate">
           {cur.path} <Text color={color(cur.status)}>[{cur.status}]</Text> — {cur.reason}
         </Text>
-        <Scroll lines={lines} height={height - 3} offset={scroll} />
-        <Hints msg={msg} items={[['a', 'approve'], ['r', 'reject'], ['↑↓', 'scroll'], ['Esc', 'back']]} />
+        <Scroll lines={diffLines(cur, width - 2)} height={height - 3} offset={scroll} />
+        <Hints msg={msg} items={[...keys, ['↑↓', 'scroll'], ['Esc', 'back']]} />
       </Box>
     );
   }
+  if (!edits.length) {
+    return (
+      <Box flexDirection="column">
+        <Box height={height - 1} flexDirection="column">
+          <Text>Nothing to review.</Text>
+          <Text color={THEME.muted}>When the agent proposes a change, it shows up here as a diff. Press a to apply it or r to reject it. Nothing is written until you do.</Text>
+        </Box>
+        <Hints msg={msg} items={[]} />
+      </Box>
+    );
+  }
+  // the list and the highlighted edit's diff, together: no extra step to read it
+  const split = width >= 100;
+  const listW = split ? Math.max(30, Math.floor(width * 0.36)) : width;
+  const listH = split ? height - 1 : Math.min(edits.length, Math.max(3, Math.floor((height - 1) / 3)));
+  const diffH = split ? height - 2 : height - listH - 3;
+  const diffW = split ? width - listW - 3 : width - 2;
+  const lstart = Math.max(0, Math.min(sel - Math.floor(listH / 2), edits.length - listH));
   return (
     <Box flexDirection="column">
-      <Box flexDirection="column" height={height - 1}>
-        {edits.length ? (
-          edits.slice(0, height - 1).map((e, i) => (
-            <Text key={e.id} backgroundColor={i === sel ? THEME.sel : undefined} wrap="truncate">
-              <Text color={i === sel ? THEME.accent : THEME.border}>{i === sel ? '▸ ' : '  '}</Text>
-              <Text color={color(e.status)}>{e.status.padEnd(9)}</Text> {e.path} <Text color={THEME.muted}>— {e.reason}</Text>
+      <Box flexDirection={split ? 'row' : 'column'} height={height - 1}>
+        <Box flexDirection="column" width={listW} height={listH}>
+          {edits.slice(lstart, lstart + listH).map((e, i) => (
+            <Text key={e.id} backgroundColor={lstart + i === sel ? THEME.sel : undefined} wrap="truncate">
+              <Text color={lstart + i === sel ? THEME.accent : THEME.border}>{lstart + i === sel ? '▸ ' : '  '}</Text>
+              <Text color={color(e.status)}>{e.status.padEnd(9)}</Text>
+              <Text bold={lstart + i === sel}>{e.path}</Text>
             </Text>
-          ))
-        ) : (
-          <Text color={THEME.muted}>No edits. Agent changes appear here to approve or reject.</Text>
-        )}
+          ))}
+        </Box>
+        {cur ? (
+          <Box flexDirection="column" marginLeft={split ? 1 : 0} paddingLeft={split ? 1 : 0} borderStyle={split ? BORDER : undefined} borderColor={THEME.border} borderTop={false} borderRight={false} borderBottom={false}>
+            <Text wrap="truncate" color={THEME.muted}>
+              {cur.reason}
+            </Text>
+            <Scroll lines={diffLines(cur, diffW)} height={Math.max(2, diffH)} offset={scroll} />
+          </Box>
+        ) : null}
       </Box>
-      <Hints msg={msg} items={[['↑↓', 'select'], ['Enter', 'diff'], ['a', 'approve'], ['r', 'reject']]} />
+      <Hints msg={msg} items={[['↑↓', 'pick'], ...keys, ['Enter', 'full screen']]} />
     </Box>
   );
 }
@@ -299,7 +330,8 @@ function ContainerTab({ client, project, active, height, width }: { client: NxCl
     );
   };
   useInput(
-    (inp) => {
+    (inp, key) => {
+      if (key.ctrl || key.meta) return; // Ctrl+C arrives as "c": never let it switch modes
       if (project.settings.mode !== 'container') {
         if (inp === 'c') act('switching to container mode', client.call('projects.update', { projectId: project.id, settings: { mode: 'container' } }));
         return;
@@ -326,7 +358,7 @@ function ContainerTab({ client, project, active, height, width }: { client: NxCl
     );
   }
   const c = project.settings.container;
-  const logLines = logs.split('\n').slice(-(height - 8)).map((l) => ({ text: truncate(l, width - 2) }));
+  const logLines = logs.split('\n').slice(-(height - 8)).map((l) => ({ text: clip(l, width - 2) }));
   return (
     <Box flexDirection="column">
       <Text>
@@ -341,7 +373,7 @@ function ContainerTab({ client, project, active, height, width }: { client: NxCl
       {st?.error ? <Text color="red">{st.error}</Text> : null}
       <Text color={THEME.border}>── app log ──</Text>
       <Scroll lines={logLines} height={Math.max(1, height - 8)} offset={0} />
-      <Hints msg={msg} items={[['s', 'start'], ['x', 'stop'], ['r', 'run app'], ['k', 'stop app'], ['i', 'IDE mode']]} />
+      <Hints msg={msg} items={st?.state === 'running' ? [['r', st.appRunning ? 'restart app' : 'run app'], ...(st.appRunning ? ([['k', 'stop app']] as [string, string][]) : []), ['x', 'stop container']] : [['s', 'start container'], ['i', 'IDE mode']]} />
     </Box>
   );
 }
@@ -361,7 +393,10 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
   const [pending, setPending] = useState(0);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
-  const [notice, setNotice] = useState<{ title: string; lines: string[]; color?: string }>();
+  /** a message box under the view; `full` ones (key help) take the view's place instead */
+  const [notice, setNotice] = useState<{ title: string; lines: string[]; color?: string; full?: boolean }>();
+  const [noticeTop, setNoticeTop] = useState(0);
+  useEffect(() => setNoticeTop(0), [notice]);
   const [request, setRequest] = useState<ExploreRequest>();
   const ctx = useRef<ExploreContext>({});
   const seq = useRef(0);
@@ -390,7 +425,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
     return () => clearInterval(t);
   }, [client]);
 
-  const say = (title: string, lines: string[], color?: string) => setNotice({ title, lines, color });
+  const say = (title: string, lines: string[], color?: string, full?: boolean) => setNotice({ title, lines, color, full });
   const onContext = useCallback((c: ExploreContext) => (ctx.current = c), []);
 
   /** "open in web, here": a short one-time link to exactly what the terminal shows */
@@ -481,7 +516,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
                 '/web links then work on your laptop. Or just ssh in and run flocode there.',
               ]);
         case 'help':
-          return say('commands  (/ or Ctrl+K opens the palette)', COMMAND_HELP);
+          return say('commands  (: or Ctrl+K opens the palette)', COMMAND_HELP);
         case 'quit':
           return exit();
         default:
@@ -507,45 +542,73 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
     if (key.ctrl && input === 'c') return exit();
     if (cmdOpen) return;
     if (key.ctrl && input === 'k') return openCommands();
-    // `/` or `:` open commands wherever they aren't being typed into a field
-    const typing = tab === 'agent' || (tab === 'explore' && !ctx.current.nodeId);
-    if ((input === '/' || input === ':') && !typing) return openCommands();
-    if (notice && key.escape) return setNotice(undefined);
-    if (key.tab) setTab((t) => tabs[(tabs.indexOf(t) + (key.shift ? tabs.length - 1 : 1)) % tabs.length]);
-    else if (key.meta && /^[1-9]$/.test(input) && tabs[Number(input) - 1]) setTab(tabs[Number(input) - 1]);
+    if (notice && (key.escape || input === '?')) return setNotice(undefined);
+    if (notice?.full && (key.upArrow || key.downArrow || input === 'j' || input === 'k')) return setNoticeTop((t) => Math.max(0, t + (key.upArrow || input === 'k' ? -1 : 1)));
+    // Alt+number works even while typing
+    if (key.meta && /^[1-9]$/.test(input) && tabs[Number(input) - 1]) return setTab(tabs[Number(input) - 1]);
+    const typing = tab === 'agent' || (tab === 'explore' && !!ctx.current.typing);
+    if (typing) return;
+    // single keys, wherever nothing is being typed
+    if (input === ':' || (input === '/' && tab !== 'explore')) return openCommands();
+    if (/^[1-9]$/.test(input) && tabs[Number(input) - 1]) return setTab(tabs[Number(input) - 1]);
+    if (input === '?') return say(`keys · ${TAB_LABEL[tab]}`, keyHelp(tab, !!ai?.active, !!ctx.current.nodeId), undefined, true);
+    if (input === 'q') return exit();
+    if (key.tab && !(tab === 'explore' && ctx.current.ownsTab)) setTab((t) => tabs[(tabs.indexOf(t) + (key.shift ? tabs.length - 1 : 1)) % tabs.length]);
     else if (key.ctrl && input === 'o') setTab('explore');
   });
 
   if (!project || !ai) return <Text color={THEME.muted}>connecting…</Text>;
-  const noticeLines = notice ? notice.lines.flatMap((l) => (l.startsWith('http') ? [l] : wrap(l, cols - 4))).slice(0, 14) : [];
+  const narrow = cols < 80;
+  // "keys\tdescription" lines: keys in a column, descriptions wrap under themselves, not under the keys
+  const keyW = cols < 64 ? 9 : 14;
+  const allNotice = notice
+    ? notice.lines.flatMap((l) => {
+        if (l.startsWith('http')) return [l];
+        if (!l.includes('\t')) return wrap(l, cols - 4);
+        const [keys, what] = l.split('\t');
+        const desc = wrap(what, cols - 6 - keyW).map((x, i) => `${i || keys.length >= keyW ? ' '.repeat(keyW + 2) : `  ${keys.padEnd(keyW)}`}${x}`);
+        return keys.length >= keyW ? [`  ${keys}`, ...desc] : desc; // long keys get their own line
+      })
+    : [];
+  const noticeRoom = notice?.full ? Math.max(3, rows - 6) : Math.max(6, rows - 10);
+  const top = Math.min(noticeTop, Math.max(0, allNotice.length - noticeRoom));
+  const noticeLines = allNotice.slice(top, top + noticeRoom);
+  const noticeMore = top + noticeRoom < allNotice.length;
   const palRows = Math.max(3, Math.min(8, rows - 14));
-  const bodyH = Math.max(6, rows - 2 - (cmdOpen ? paletteHeight(palRows) : 0) - (notice ? noticeLines.length + 3 : 0));
+  const full = !!notice?.full;
+  const bodyH = Math.max(6, rows - 2 - (cmdOpen ? paletteHeight(palRows) : 0) - (notice && !full ? noticeLines.length + 3 : 0));
   const where = conn.remote ? `⇄ ${conn.remote.host}` : conn.tunnelHint ? '⇄ remote (ssh)' : 'local';
   const aiLabel = ai.locked ? 'AI locked off' : ai.active ? `AI ${ai.defaultProvider ? PROVIDER_LABEL[ai.defaultProvider] : 'on'}` : ai.providers.length ? 'AI off' : 'no AI';
   const mcpLabel = mcp?.locked || !mcp?.enabled ? 'MCP off' : 'MCP on';
   return (
     <Box flexDirection="column" height={rows} width={cols} backgroundColor={THEME.bg}>
-      <Box justifyContent="space-between">
-        <Text wrap="truncate">
-          <Text bold color={THEME.accent}>
-            ◆ flocode
-          </Text>
-          <Text color={THEME.border}> │ </Text>
-          <Text bold>{project.name}</Text>
-          {project.settings.mode === 'container' ? <Text color={THEME.io}> container</Text> : null}
-          {project.indexing ? <Text color={THEME.warn}> indexing…</Text> : null}
-        </Text>
-        <Text>
-          {tabs.map((t, i) => (
-            <Text key={t} backgroundColor={t === tab ? THEME.sel : undefined} color={t === tab ? 'white' : THEME.muted} bold={t === tab}>
-              {' '}
-              <Text color={t === tab ? THEME.accent : THEME.border}>{i + 1}</Text> {t}
-              {t === 'edits' && pending ? <Text color={THEME.warn}> {pending}</Text> : ''}{' '}
+      <Box justifyContent="space-between" height={1}>
+        <Box flexShrink={1} minWidth={0}>
+          <Text wrap="truncate">
+            <Text bold color={THEME.accent}>
+              ◆{cols >= 60 ? ' flocode' : ''}
             </Text>
-          ))}
-        </Text>
+            {cols >= 60 ? <Text color={THEME.border}> │</Text> : null}
+            <Text bold> {project.name}</Text>
+            {project.settings.mode === 'container' ? <Text color={THEME.io}> container</Text> : null}
+            {project.indexing ? <Text color={THEME.warn}> indexing…</Text> : project.stats && cols >= 100 ? <Text color={THEME.muted}>  {project.stats.files} files · {project.stats.nodes} nodes</Text> : null}
+          </Text>
+        </Box>
+        <Box flexShrink={0}>
+          <Text>
+            {tabs.map((t, i) => (
+              <Text key={t} backgroundColor={t === tab ? THEME.sel : undefined} color={t === tab ? 'white' : THEME.muted} bold={t === tab}>
+                {' '}
+                <Text color={t === tab ? THEME.accent : THEME.muted}>{i + 1}</Text>
+                {/* on a narrow screen only the open view is named; the rest are numbers */}
+                {!narrow || t === tab ? ` ${TAB_LABEL[t]}` : ''}
+                {t === 'edits' && pending ? <Text color={THEME.warn}> {pending}</Text> : ''}{' '}
+              </Text>
+            ))}
+          </Text>
+        </Box>
       </Box>
-      <Box flexDirection="column" height={bodyH}>
+      <Box flexDirection="column" height={bodyH} display={full ? 'none' : 'flex'}>
         {ai.active ? (
           <Box display={tab === 'agent' ? 'flex' : 'none'} flexDirection="column">
             <AgentTab
@@ -553,7 +616,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
               project={project}
               providers={ai.providers}
               defaultProvider={ai.defaultProvider}
-              active={tab === 'agent' && !cmdOpen}
+              active={tab === 'agent' && !cmdOpen && !full}
               height={bodyH}
               width={cols}
               focus={focus}
@@ -567,7 +630,7 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
           <ExploreTab
             client={client}
             project={project}
-            active={tab === 'explore' && !cmdOpen}
+            active={tab === 'explore' && !cmdOpen && !full}
             height={bodyH}
             width={cols}
             ai={ai.active}
@@ -581,13 +644,13 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
             }}
           />
         </Box>
-        {tab === 'edits' ? <EditsTab client={client} project={project} active={!cmdOpen} height={bodyH} width={cols} /> : null}
-        {tab === 'container' ? <ContainerTab client={client} project={project} active={!cmdOpen} height={bodyH} width={cols} /> : null}
+        {tab === 'edits' ? <EditsTab client={client} project={project} active={!cmdOpen && !full} height={bodyH} width={cols} /> : null}
+        {tab === 'container' ? <ContainerTab client={client} project={project} active={!cmdOpen && !full} height={bodyH} width={cols} /> : null}
       </Box>
       {notice ? (
-        <Box borderStyle={BORDER} borderColor={notice.color ?? THEME.border} flexDirection="column" paddingX={1}>
-          <Text bold color={notice.color}>
-            {notice.title} <Text color={THEME.muted}>· Esc to close</Text>
+        <Box borderStyle={BORDER} borderColor={notice.color ?? THEME.border} flexDirection="column" paddingX={1} height={full ? bodyH : undefined}>
+          <Text bold color={notice.color} wrap="truncate">
+            {notice.title} <Text color={THEME.muted}>· Esc to close{top > 0 || noticeMore ? ` · ↑↓ scroll${noticeMore ? ' (more below)' : ''}` : ''}</Text>
           </Text>
           {noticeLines.map((l, i) => (
             <Text key={i} color={l.startsWith('http') ? THEME.accent : undefined} underline={l.startsWith('http')}>
@@ -597,22 +660,19 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
         </Box>
       ) : null}
       {cmdOpen ? <CommandBar client={client} projectId={projectId} width={cols} rows={palRows} history={history} onRun={runFromPalette} onClose={() => setCmdOpen(false)} /> : null}
-      <Box justifyContent="space-between">
+      <Box justifyContent="space-between" height={1}>
+        <Box flexShrink={1} minWidth={0}>
         <Text wrap="truncate">
-          <Pill color={conn.remote || conn.tunnelHint ? THEME.io : THEME.muted}>{where}</Pill>
-          <Pill color={ai.active ? THEME.ok : THEME.muted}>{aiLabel}</Pill>
-          <Pill color={mcpLabel === 'MCP on' ? THEME.accent : THEME.muted}>{mcpLabel}</Pill>
-          {pending ? <Pill color={THEME.warn}>{`${pending} edit${pending === 1 ? '' : 's'} to review`}</Pill> : null}
-          {!online ? <Pill color={THEME.err}>disconnected</Pill> : null}
+          {where !== 'local' ? <Pill color={THEME.io}>{narrow ? (conn.remote ? '⇄ remote' : '⇄ ssh') : where}</Pill> : null}
+          <Pill color={ai.active ? THEME.ok : THEME.muted}>{narrow ? (ai.active ? 'AI' : 'AI off') : aiLabel}</Pill>
+          {mcpLabel === 'MCP on' ? <Pill color={THEME.accent}>{mcpLabel}</Pill> : null}
+          {pending ? <Pill color={THEME.warn}>{narrow ? `${pending} to review` : `${pending} edit${pending === 1 ? '' : 's'} to review`}</Pill> : null}
+          {!online ? <Pill color={THEME.err}>{narrow ? 'offline' : 'disconnected'}</Pill> : null}
         </Text>
-        <Hints
-          items={[
-            [':', 'commands'],
-            ['w', 'web'],
-            ['Tab', 'views'],
-            ['^C', 'quit'],
-          ]}
-        />
+        </Box>
+        <Box flexShrink={0}>
+          <Hints items={narrow ? [['?', 'keys']] : [['?', 'all keys'], ['q', 'quit']]} />
+        </Box>
       </Box>
     </Box>
   );
@@ -627,4 +687,48 @@ function Pill({ color, children }: { color: string; children: string }) {
       <Text backgroundColor={THEME.bg}> </Text>
     </Text>
   );
+}
+
+/** Everything you can press in a view, on one screen (`?`). Grouped so it reads at a glance. */
+function keyHelp(tab: Tab, ai: boolean, inNode: boolean): string[] {
+  const k = (keys: string, what: string) => `${keys}\t${what}`;
+  const view: Record<Tab, string[]> = {
+    explore: inNode
+      ? [
+          'In a node',
+          k('← →', 'pick a side: what comes in / what goes out'),
+          k('↑ ↓  j k', 'pick a neighbour'),
+          k('Tab', 'move to its contents and tests, and back'),
+          k('Enter', 'walk to what you picked'),
+          k('Esc  h', 'walk back'),
+          k('f / u', 'flow from here / what leads here'),
+          k('r', 'reverse the flow (while in one)'),
+          k('PgUp PgDn', 'scroll the details'),
+          k('w', 'link to this in the web graph'),
+          ...(ai ? [k('s / S', 'AI explanation / refresh it'), k('a', 'ask the agent about this')] : []),
+        ]
+      : [
+          'Browsing',
+          k('/', 'filter by name, route, table, env var'),
+          k('↑ ↓  j k', 'move · the right side previews it'),
+          k('g / G', 'top / bottom'),
+          k('Enter  →', 'open it'),
+          k('f / u', 'open its flow / what leads to it'),
+          k('w', 'link to it in the web graph'),
+          ...(ai ? [k('a', 'ask the agent about it')] : []),
+          k('Esc', 'clear the filter'),
+        ],
+    edits: ['Edits', k('↑ ↓', 'pick an edit · its diff shows beside it'), k('a / r', 'apply / reject'), k('PgUp PgDn', 'scroll the diff'), k('Enter / Esc', 'full-screen diff / back')],
+    container: ['Run', k('s / x', 'start / stop the container'), k('r / k', 'run / stop the app'), k('c / i', 'container mode / IDE mode')],
+    agent: ['Agent', k('type, Enter', 'ask'), k('Esc', 'interrupt'), k('Ctrl+N', 'new conversation'), k('Ctrl+P', 'switch agent'), k('PgUp PgDn', 'scroll'), k('/ (empty)', 'commands')],
+  };
+  return [
+    ...view[tab],
+    '',
+    'Anywhere',
+    k('1 2 3 4', 'explore · edits · run · agent (Alt+number while typing)'),
+    k(':  Ctrl+K', 'commands: search, open, trace, web, mcp, ai, connect…'),
+    k('?', 'this list (again to close)'),
+    k('q  Ctrl+C', 'quit'),
+  ];
 }

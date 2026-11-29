@@ -1,5 +1,5 @@
 import { BOUNDARY_KINDS, KIND_GLYPH, truncate, type EdgeKind, type Flow, type NodeRef } from '@flocode/protocol';
-import { THEME, type Line } from './ui.js';
+import { THEME, clip, type Line } from './ui.js';
 
 // ---------- command bar ----------
 
@@ -117,7 +117,7 @@ export function pipelineLines(flow: Flow, sel: number, width: number): { lines: 
       while (parent > 0 && items[parent].depth >= it.depth) parent--;
       const from = parent !== i - 1 ? `from ${truncate(items[parent].node.name, 24)} · ` : '';
       const via = it.via ? `${EDGE_WORD[it.via.kind] ?? it.via.kind}${it.via.label ? ` ${truncate(it.via.label, 40)}` : ''}` : '';
-      lines.push({ text: truncate(`${indent}${' '.repeat(mid)}│ ${from}${via}`, width), dim: true });
+      lines.push({ text: clip(`${indent}${' '.repeat(mid)}│ ${from}${via}`, width), dim: true });
     }
     starts.push(lines.length);
     const top = i > 0 ? `╭${'─'.repeat(mid - 1)}▼${'─'.repeat(bw - mid - 2)}╮` : `╭${'─'.repeat(bw - 2)}╮`;

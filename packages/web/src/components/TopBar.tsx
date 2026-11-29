@@ -1,23 +1,26 @@
 import { useState } from 'react';
 import { PROVIDER_LABEL } from '@flocode/protocol';
+import { Icon } from '../icons';
 import { Logo } from '../Logo';
-import { client, openProject, setError, useStore } from '../store';
+import { client, navBack, navForward, openPalette, setError, switchProject, toggleAi, useStore } from '../store';
 
+/** Title bar: which project, where you are going (back/forward + find anything), and the AI switch. Status lives in the status bar. */
 export function TopBar() {
   const projects = useStore((s) => s.projects);
   const projectId = useStore((s) => s.projectId);
-  const conn = useStore((s) => s.conn);
   const ai = useStore((s) => s.ai);
-  const project = projects.find((p) => p.id === projectId);
-  const [adding, setAdding] = useState(false);
+  const nav = useStore((s) => s.nav);
+  const adding = useStore((s) => s.addingProject);
+  const indexing = useStore((s) => !!s.projects.find((p) => p.id === s.projectId)?.indexing);
   const [path, setPath] = useState('');
+  const setAdding = (v: boolean) => useStore.setState({ addingProject: v });
 
   const add = async () => {
     try {
       const p = await client.call('projects.add', { root: path.trim() });
       setAdding(false);
       setPath('');
-      await openProject(p.id);
+      await switchProject(p.id);
     } catch (e) {
       setError(e);
     }
@@ -26,7 +29,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <Logo size={22} animated={!!project?.indexing} />
+        <Logo size={22} animated={indexing} />
         <span>flocode</span>
       </div>
       {adding ? (
@@ -37,7 +40,7 @@ export function TopBar() {
             void add();
           }}
         >
-          <input autoFocus value={path} onChange={(e) => setPath(e.target.value)} placeholder="/absolute/path/to/project on the flocode machine" spellCheck={false} />
+          <input autoFocus value={path} onChange={(e) => setPath(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setAdding(false)} placeholder="/absolute/path/to/project on the flocode machine" spellCheck={false} />
           <button className="primary" type="submit" disabled={!path.trim()}>
             Open
           </button>
@@ -46,80 +49,62 @@ export function TopBar() {
           </button>
         </form>
       ) : (
-        <>
-          <select className="project-select" value={projectId ?? ''} onChange={(e) => (e.target.value === '__add' ? setAdding(true) : void openProject(e.target.value))}>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-            <option value="__add">+ Open another project…</option>
-          </select>
-          {project ? (
-            <>
-              {project.settings.mode === 'container' ? <span className="mode-badge container">container</span> : null}
-              {project.indexing ? (
-                <span className="stat-chip indexing">
-                  <span className="loader xs" /> indexing
-                </span>
-              ) : project.stats ? (
-                <span className="stat-chip" title={`${project.root}\n${project.stats.files} files · ${project.stats.nodes} nodes · ${project.stats.edges} links`}>
-                  <b>{project.stats.files}</b> files <i /> <b>{project.stats.nodes}</b> nodes
-                </span>
-              ) : null}
-            </>
-          ) : null}
-        </>
+        <select className="project-select" value={projectId ?? ''} onChange={(e) => (e.target.value === '__add' ? setAdding(true) : void switchProject(e.target.value))} title="Project">
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+          <option value="__add">+ Open another project…</option>
+        </select>
       )}
-      <span className="spacer" />
-      {ai ? <AiSwitch /> : null}
-      <span className={`conn ${conn}`} title={`daemon ${conn}`}>
-        <i />
-        {conn === 'open' ? '' : conn}
-      </span>
+
+      <div className="command-center">
+        <button className="ghost x" disabled={!nav.back} onClick={navBack} title="Go back (Alt+←, mouse back button)" aria-label="Go back">
+          <Icon name="back" size={15} />
+        </button>
+        <button className="ghost x" disabled={!nav.forward} onClick={navForward} title="Go forward (Alt+→, mouse forward button)" aria-label="Go forward">
+          <Icon name="forward" size={15} />
+        </button>
+        <button className="find" onClick={() => openPalette()} title="Find a file or symbol, or type > for commands">
+          <Icon name="search" size={13} />
+          <span>Find anything or run a command</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+      </div>
+
+      {ai ? <AiSwitch /> : <span className="topbar-end" />}
     </header>
   );
 }
 
-/** The AI switch: one click turns every AI feature off (or on). Unset → opens setup. */
 function AiSwitch() {
   const ai = useStore((s) => s.ai)!;
   const [busy, setBusy] = useState(false);
-  const flip = async () => {
-    if (!ai.configured || !ai.providers.length) return useStore.setState({ showAiSetup: true });
-    setBusy(true);
-    try {
-      await client.call('ai.setEnabled', { enabled: !ai.enabled });
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
   const unavailable = ai.providers.filter((p) => !p.available);
+  const unset = !ai.configured || !ai.providers.length;
   const title = ai.locked
     ? `AI is locked off for this daemon (${ai.locked === 'flag' ? '--no-ai' : 'FLOCODE_AI=off'})`
-    : !ai.configured || !ai.providers.length
+    : unset
       ? 'AI is not set up. flocode works fully without it. Click to set it up.'
       : `${ai.active ? 'AI on' : 'AI off'} · ${ai.providers.map((p) => PROVIDER_LABEL[p.id] + (p.available ? '' : ' (unavailable)')).join(', ')} · click to turn ${ai.active ? 'off' : 'on'}`;
   return (
-    <span className="ai-switch">
+    <span className="topbar-end">
       <button
         className={`switch ${ai.active ? 'on' : ''}${unavailable.length && ai.active ? ' warn' : ''}`}
         role="switch"
         aria-checked={ai.active}
         disabled={busy || !!ai.locked}
-        onClick={() => void flip()}
+        onClick={() => {
+          setBusy(true);
+          void toggleAi().finally(() => setBusy(false));
+        }}
         title={title}
       >
         <i />
-        {ai.locked ? 'AI locked off' : !ai.configured || !ai.providers.length ? 'No AI' : ai.active ? 'AI on' : 'AI off'}
+        <span className="switch-label">{ai.locked ? 'AI locked off' : unset ? 'No AI' : ai.active ? 'AI on' : 'AI off'}</span>
+        <span className="switch-short">AI</span>
       </button>
-      {!ai.locked ? (
-        <button className="icon" title="AI setup" aria-label="AI setup" onClick={() => useStore.setState({ showAiSetup: true })}>
-          ⚙
-        </button>
-      ) : null}
     </span>
   );
 }

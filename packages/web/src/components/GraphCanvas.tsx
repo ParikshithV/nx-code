@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Background, BackgroundVariant, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, useReactFlow, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import { truncate } from '@flocode/protocol';
 import { EDGE_COLOR, KIND_COLOR, computeView, dominantKind, layout, type ViewEdge, type ViewNode } from '../graphView';
@@ -259,25 +259,52 @@ export function GraphCanvas() {
             ))}
           </div>
         )}
-        <div className="glass toggles">
-          <Toggle on={showTests} label="Tests" icon="test" onClick={() => useStore.setState({ showTests: !showTests })} />
-          <Toggle on={showImports} label="Imports" icon="imports" onClick={() => useStore.setState({ showImports: !showImports })} />
-          <Toggle on={showRuntime} label="Live" icon="pulse" onClick={() => useStore.setState({ showRuntime: !showRuntime })} />
-        </div>
+        <ViewMenu showTests={showTests} showImports={showImports} showRuntime={showRuntime} />
         {view?.truncated ? (
           <div className="glass warn-pill" title="The least-connected nodes are hidden. Close some folders or trace a flow.">
             +{view.truncated} hidden
           </div>
         ) : null}
       </div>
-      <Legend />
     </div>
   );
 }
 
-function Toggle({ on, label, icon, onClick }: { on: boolean; label: string; icon: string; onClick(): void }) {
+/** Display options and the legend, folded into one menu so the map stays clear. */
+function ViewMenu({ showTests, showImports, showRuntime }: { showTests: boolean; showImports: boolean; showRuntime: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Element) && setOpen(false);
+    window.addEventListener('mousedown', close);
+    return () => window.removeEventListener('mousedown', close);
+  }, [open]);
+  const on = [showTests && 'tests', showImports && 'imports', showRuntime && 'live'].filter(Boolean).length;
   return (
-    <button className={on ? 'on' : ''} onClick={onClick} aria-pressed={on} title={`${on ? 'Hide' : 'Show'} ${label.toLowerCase()}`}>
+    <div className="view-menu" ref={ref}>
+      <button className={`glass view-btn${open ? ' on' : ''}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} title="What the map shows, and what the lines mean">
+        <Icon name="eye" size={13} /> View{on ? <span className="count">{on}</span> : null}
+        <Icon name="chevron" size={11} className="dd" />
+      </button>
+      {open ? (
+        <div className="glass view-pop">
+          <div className="vp-title">Show</div>
+          <Check on={showTests} label="Tests" icon="test" onClick={() => useStore.setState({ showTests: !showTests })} />
+          <Check on={showImports} label="Imports" icon="imports" onClick={() => useStore.setState({ showImports: !showImports })} />
+          <Check on={showRuntime} label="Live runtime data" icon="pulse" onClick={() => useStore.setState({ showRuntime: !showRuntime })} />
+          <div className="vp-title">Lines</div>
+          <Legend />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Check({ on, label, icon, onClick }: { on: boolean; label: string; icon: string; onClick(): void }) {
+  return (
+    <button className={`vp-check${on ? ' on' : ''}`} onClick={onClick} role="menuitemcheckbox" aria-checked={on}>
+      <span className="box">{on ? '✓' : ''}</span>
       <Icon name={icon} size={13} />
       {label}
     </button>
@@ -326,7 +353,7 @@ function Legend() {
     ['link', EDGE_COLOR.annotated],
   ];
   return (
-    <div className="legend glass">
+    <div className="legend">
       {items.map(([l, c]) => (
         <span key={l}>
           <i style={{ background: c }} />

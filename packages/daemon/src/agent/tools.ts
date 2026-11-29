@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BOUNDARY_KINDS, formatFlow, refLabel, truncate, type NodeRef } from '@flocode/protocol';
+import { BOUNDARY_KINDS, explanationLines, formatFlow, refLabel, truncate, type NodeRef } from '@flocode/protocol';
 import type { Hub } from '../hub.js';
 import type { Project } from '../project.js';
 
@@ -115,7 +115,7 @@ export const FLOCODE_TOOLS: NxTool[] = [
         `${n.kind} ${n.name}${n.file ? `  ${n.file}:${n.startLine ?? 1}-${n.endLine ?? ''}` : ''}${n.test ? '  (test)' : ''}`,
         n.signature ? `signature: ${n.signature}` : '',
         n.meta && Object.keys(n.meta).length ? `meta: ${JSON.stringify(n.meta)}` : '',
-        d.summary ? `summary: ${d.summary.text}` : '',
+        d.summary ? `summary${d.summary.stale ? ' (stale: code changed since)' : ''}:\n${explanationLines(d.summary.text).join('\n')}` : '',
         d.runtime ? `runtime: ${d.runtime.count} calls, ${d.runtime.errors} errors, avg ${d.runtime.avgMs.toFixed(1)}ms, p95 ${d.runtime.p95Ms.toFixed(1)}ms` : '',
         `incoming:\n${refs(d.callers)}`,
         `outgoing:\n${refs(d.callees)}`,
@@ -275,6 +275,11 @@ Workflow:
 4. You cannot write files. To change code, call edit_propose with a small, exact change; the developer approves or rejects it.
 5. If you find a connection the graph is missing (queues, dependency injection, config wiring), record it with graph_annotate.
 
-Answer briefly and concretely. Refer to code as path:line. If a tool returns an error, read it and retry with corrected arguments.
+How to answer (it is read in a narrow side panel, so it must be quick to scan):
+- Start with the direct answer in one plain sentence.
+- Then, only if needed: up to 6 short bullets, or for "how does X work" a short pseudo-code block in a \`\`\`text fence (if / for each / return, one step per line, nested steps indented). No real code unless asked.
+- No preamble, no restating the question, no closing summary. Stay under about 120 words unless asked for more.
+- Refer to code as path:line; it becomes a link.
+If a tool returns an error, read it and retry with corrected arguments.
 `.trim();
 }

@@ -9,6 +9,12 @@ export interface Line {
   inverse?: boolean;
 }
 
+/** cut a line to a width, keeping its spaces (code and diffs need their indentation) */
+export function clip(text: string, width: number): string {
+  const t = text.replace(/\t/g, '  ');
+  return t.length > width ? t.slice(0, Math.max(1, width - 1)) + '…' : t;
+}
+
 export function wrap(text: string, width: number): string[] {
   const out: string[] = [];
   const w = Math.max(10, width);

@@ -96,3 +96,51 @@ export function structuralSummary(d: Pick<NodeDetail, 'node' | 'callers' | 'call
   if (d.runtime) out.push(`Seen at runtime: ${d.runtime.count} calls, ${d.runtime.errors} errors.`);
   return out.filter(Boolean);
 }
+
+/**
+ * The AI's explanation of a node, shaped to be read in seconds: a one-line gist, then
+ * pseudo-code (functions) or the important parts (files, folders, classes), data in/out,
+ * side effects, and anything to watch out for.
+ */
+export interface Explanation {
+  gist: string;
+  steps: string[];
+  input?: string;
+  output?: string;
+  effects: string[];
+  watch: string[];
+}
+
+const strs = (v: unknown, max: number): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).slice(0, max).map((x) => x.replace(/\s+$/, '')) : [];
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+/** Read an Explanation from model output or a cached summary; undefined for plain text. */
+export function parseExplanation(text: string): Explanation | undefined {
+  const a = text.indexOf('{');
+  const b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) return undefined;
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(text.slice(a, b + 1)) as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+  const gist = str(o.gist);
+  if (!gist) return undefined;
+  return { gist, steps: strs(o.steps, 12), input: str(o.input), output: str(o.output), effects: strs(o.effects, 8), watch: strs(o.watch, 3) };
+}
+
+/** An explanation as plain lines, for the terminal UI and the agent's tools. */
+export function explanationLines(text: string): string[] {
+  const e = parseExplanation(text);
+  if (!e) return [text];
+  return [
+    e.gist,
+    ...e.steps.map((s) => `  ${s.replace(/`/g, '')}`),
+    e.input ? `in: ${e.input}` : '',
+    e.output ? `out: ${e.output}` : '',
+    e.effects.length ? `effects: ${e.effects.join(', ')}` : '',
+    ...e.watch.map((w) => `watch: ${w}`),
+  ].filter(Boolean);
+}

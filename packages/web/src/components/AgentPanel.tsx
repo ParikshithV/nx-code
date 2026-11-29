@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KIND_GLYPH, PROVIDER_LABEL, type AgentEvent, type ProviderId } from '@flocode/protocol';
-import { client, newSession, openSession, sendToAgent, setError, setFocus, useStore } from '../store';
+import { client, newSession, openSession, sendToAgent, setError, setFocus, showLeftView, useStore } from '../store';
 import { Markdown } from './Markdown';
 
 type Item =
   | { kind: 'user'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'tool'; id: string; name: string; input: unknown; output?: string; isError?: boolean }
-  | { kind: 'note'; text: string; tone?: 'err' | 'ok' | 'hl'; nodeIds?: string[] };
+  | { kind: 'note'; text: string; tone?: 'err' | 'ok' | 'hl'; nodeIds?: string[]; edit?: boolean };
 
 function toItems(events: AgentEvent[]): Item[] {
   const out: Item[] = [];
@@ -29,7 +29,7 @@ function toItems(events: AgentEvent[]): Item[] {
         t.isError = e.isError;
       }
     } else if (e.type === 'highlight') out.push({ kind: 'note', text: `highlighted ${e.nodeIds.length} nodes${e.note ? ` — ${e.note}` : ''}`, tone: 'hl', nodeIds: e.nodeIds });
-    else if (e.type === 'edit_proposed') out.push({ kind: 'note', text: `proposed an edit to ${e.path}`, tone: 'ok' });
+    else if (e.type === 'edit_proposed') out.push({ kind: 'note', text: `proposed an edit to ${e.path}`, tone: 'ok', edit: true });
     else if (e.type === 'done' && e.error) out.push({ kind: 'note', text: e.error, tone: 'err' });
     else if (e.type === 'done' && e.costUsd) out.push({ kind: 'note', text: `done · $${e.costUsd.toFixed(4)}` });
   }
@@ -112,7 +112,7 @@ export function AgentPanel() {
         {!items.length ? (
           <div className="panel-empty">
             <h3>Ask about this codebase</h3>
-            <p>The agent reads the same graph you see. It can explain flows, find where data comes from, and propose changes — which wait for your approval in Edits.</p>
+            <p>The agent reads the same graph you see. It can explain flows, find where data comes from, and propose changes — which wait for your review in Changes.</p>
             <div className="examples">
               {['What happens end to end when a request comes in?', 'Where does configuration get loaded, and which env vars matter?', 'Which parts of the code talk to the database?'].map((q) => (
                 <button key={q} onClick={() => setText(q)}>
@@ -130,6 +130,8 @@ export function AgentPanel() {
             <div key={i} className={`note ${it.tone ?? ''}`}>
               {it.tone === 'hl' && it.nodeIds ? (
                 <a onClick={() => setFocus({ nodeIds: it.nodeIds!, kind: 'highlight', note: it.text })}>◎ {it.text}</a>
+              ) : it.edit ? (
+                <a onClick={() => showLeftView('edits')} title="Review it in Changes">{it.text} · review</a>
               ) : (
                 it.text
               )}

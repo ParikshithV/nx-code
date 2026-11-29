@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createTwoFilesPatch } from 'diff';
 import type { EditProposal, NodeDetail, ProjectInfo, ProviderId, Summary } from '@flocode/protocol';
-import { RpcError } from '@flocode/protocol';
+import { RpcError, parseExplanation } from '@flocode/protocol';
 import { ContainerManager } from './container.js';
 import { Indexer, hashOf } from './indexer/index.js';
 import { GraphIndex, gitHistory, readSource } from './query.js';
@@ -88,7 +88,7 @@ export class Project {
     const source = readSource(this.root, node);
     // AI-written summaries are only shown while AI is on; the cache is kept for when it comes back
     const summary = this.hub.ai.active ? this.store.getSummary(nodeId) : undefined;
-    const fresh = summary && source !== undefined && summary.hash === hashOf(source) ? summary : summary ? { ...summary, text: `(stale — code changed since) ${summary.text}` } : undefined;
+    const fresh = summary && (source === undefined || summary.hash !== hashOf(source)) ? { ...summary, stale: true } : summary;
     return {
       node,
       source,
@@ -108,22 +108,40 @@ export class Project {
     const node = this.node(nodeId);
     const source = readSource(this.root, node) ?? '';
     const cached = this.store.getSummary(nodeId);
-    if (cached && cached.hash === hashOf(source) && !force) return cached;
+    // plain-text summaries from before explanations were structured count as a miss
+    if (cached && cached.hash === hashOf(source) && !force && parseExplanation(cached.text)) return cached;
     const p = await this.hub.provider(provider ?? this.hub.ai.defaultProvider(this.info.settings.defaultProvider));
     const rel = (refs: ReturnType<GraphIndex['callers']>) =>
       refs
         .slice(0, 25)
         .map((r) => `- ${r.edgeKind} ${r.kind} ${r.name}${r.file ? ` (${r.file})` : ''}${r.label ? ` with ${r.label.slice(0, 80)}` : ''}`)
         .join('\n') || '- none';
+    const runs = node.kind === 'function' || node.kind === 'method' || (node.kind === 'route' && !!source.trim());
+    const steps = runs
+      ? '3-8 lines of pseudo-code for the main path, each at most 10 words. Use if / else / for each / return / throw. Indent nested lines with two spaces. Wrap names of functions it calls in backticks, like `saveUser`. Skip logging and trivial lines.'
+      : '3-7 lines, one per important part, as: `name` — its role in at most 8 words. Most important first.';
     const prompt = [
-      `Summarize this ${node.kind} from the project at ${this.root}.`,
+      `Explain this ${node.kind} from the project at ${this.root} so a developer understands it in ten seconds.`,
       `Name: ${node.name}${node.file ? `  File: ${node.file}:${node.startLine ?? 1}` : ''}${node.signature ? `  Signature: ${node.signature}` : ''}`,
       `Incoming (who uses it):\n${rel(gi.callers(nodeId))}`,
       `Outgoing (what it uses):\n${rel(gi.callees(nodeId))}`,
       node.kind === 'dir' ? `Contents:\n${rel(gi.children(nodeId))}` : `Source:\n\`\`\`\n${source.slice(0, 24_000)}\n\`\`\``,
-      'Write 2-5 sentences: what it does, what data comes in and goes out, side effects (I/O, network, database, environment), and anything surprising or risky. Plain text, no headings.',
+      [
+        'Reply with only this JSON object: no prose, no code fence.',
+        '{',
+        '  "gist": "one plain sentence, at most 14 words: what it does and why it exists",',
+        `  "steps": [${JSON.stringify(steps)}],`,
+        '  "input": "what comes in, at most 8 words; empty string if nothing",',
+        '  "output": "what it returns or sends on, at most 8 words; empty string if nothing",',
+        '  "effects": ["each side effect in at most 6 words, e.g. writes users table, POST api.stripe.com, reads DATABASE_URL; [] if none"],',
+        '  "watch": ["at most 2 surprising or risky things, at most 12 words each; [] if none"]',
+        '}',
+        'Use short, plain words. Do not repeat the name or signature back.',
+      ].join('\n'),
     ].join('\n\n');
-    const text = await p.complete(prompt, { cwd: this.root, model: this.hub.ai.model(p.id) });
+    const raw = await p.complete(prompt, { cwd: this.root, model: this.hub.ai.model(p.id) });
+    const e = parseExplanation(raw);
+    const text = e ? JSON.stringify(e) : raw; // a model that ignored the format still gets shown
     const s: Summary = { text, provider: p.id, hash: hashOf(source), createdAt: Date.now() };
     this.store.putSummary(nodeId, s);
     return s;

@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { GraphNode, NodeKind } from '@flocode/protocol';
 import { KIND_COLOR } from '../graphView';
 import { Icon } from '../icons';
-import { openCode, select, useStore } from '../store';
+import { goToNode, openPalette, useStore, type LeftView } from '../store';
+import { EditsPanel } from './EditsPanel';
+import { RunPanel } from './RunPanel';
 
 const GROUPS: { kind: NodeKind; title: string }[] = [
   { kind: 'route', title: 'Routes' },
@@ -13,76 +15,39 @@ const GROUPS: { kind: NodeKind; title: string }[] = [
 
 const TREE_KINDS = new Set<NodeKind>(['dir', 'file', 'class', 'function', 'method']);
 
-function score(n: GraphNode, q: string): number {
-  const name = n.name.toLowerCase();
-  if (name === q) return 100;
-  if (name.startsWith(q)) return 80;
-  if (name.includes(q)) return 60;
-  if ((n.file ?? '').toLowerCase().includes(q)) return 25;
-  return 0;
-}
+const TITLES: Record<LeftView, string> = { files: 'Files', io: 'I/O', edits: 'Changes', run: 'Run' };
 
-export function Sidebar() {
-  const graph = useStore((s) => s.graph);
+/** The left view the activity bar picked. Finding things by name is the palette's job (Ctrl+K). */
+export function Sidebar({ view }: { view: LeftView }) {
   const showTests = useStore((s) => s.showTests);
-  const [q, setQ] = useState('');
-  const [tab, setTab] = useState<'files' | 'endpoints'>('files');
-  const input = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const a = document.activeElement;
-      if (e.key === '/' && a?.tagName !== 'INPUT' && a?.tagName !== 'TEXTAREA' && !a?.closest('.cm-editor')) {
-        e.preventDefault();
-        input.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  const results = useMemo(() => {
-    const t = q.trim().toLowerCase();
-    if (!t || !graph) return [];
-    return graph.nodes
-      .map((n) => [score(n, t) - (n.test ? 5 : 0) - (n.kind === 'dir' ? 10 : 0), n] as const)
-      .filter(([s]) => s > 0)
-      .sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length)
-      .slice(0, 80)
-      .map(([, n]) => n);
-  }, [q, graph]);
-
-  const boundaryCount = useMemo(() => (graph?.nodes ?? []).filter((n) => GROUPS.some((g) => g.kind === n.kind)).length, [graph]);
-
+  const boundaryCount = useStore((s) => s.graph?.nodes.filter((n) => GROUPS.some((g) => g.kind === n.kind)).length ?? 0);
   return (
     <aside className="sidebar">
-      <div className="search">
-        <Icon name="search" size={14} />
-        <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" spellCheck={false} onKeyDown={(e) => e.key === 'Escape' && (setQ(''), input.current?.blur())} />
-        {q ? (
-          <button className="ghost x" onClick={() => setQ('')} aria-label="Clear search">
-            <Icon name="x" size={12} />
+      <div className="side-head">
+        <span>{TITLES[view]}</span>
+        {view === 'io' && boundaryCount ? <span className="count">{boundaryCount}</span> : null}
+        <span className="spacer" />
+        {view === 'files' || view === 'io' ? (
+          <button className="ghost x" onClick={() => openPalette()} title="Find a file or symbol (Ctrl+K)" aria-label="Find">
+            <Icon name="search" size={13} />
           </button>
-        ) : (
-          <kbd>/</kbd>
-        )}
+        ) : null}
+        <button className="ghost x" onClick={() => useStore.setState({ leftView: null })} title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar">
+          <Icon name="x" size={12} />
+        </button>
       </div>
-      {q.trim() ? (
+      {view === 'files' ? (
         <div className="side-scroll">
-          {results.length ? results.map((n) => <Row key={n.id} n={n} depth={0} showLoc />) : <div className="none pad">No matches</div>}
+          <FileTree showTests={showTests} />
         </div>
+      ) : view === 'io' ? (
+        <div className="side-scroll">
+          <Endpoints />
+        </div>
+      ) : view === 'edits' ? (
+        <EditsPanel />
       ) : (
-        <>
-          <div className="seg wide side-tabs">
-            <button className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
-              <Icon name="file" size={13} /> Files
-            </button>
-            <button className={tab === 'endpoints' ? 'on' : ''} onClick={() => setTab('endpoints')}>
-              <Icon name="route" size={13} /> I/O <span className="count">{boundaryCount}</span>
-            </button>
-          </div>
-          <div className="side-scroll">{tab === 'files' ? <FileTree showTests={showTests} /> : <Endpoints />}</div>
-        </>
+        <RunPanel />
       )}
     </aside>
   );
@@ -93,17 +58,8 @@ function Row({ n, depth, open, onToggle, showLoc, hasKids }: { n: GraphNode; dep
   const isActiveFile = useStore((s) => s.centerView === 'code' && n.kind === 'file' && s.activeFile === n.file);
   const methods = n.kind === 'route' ? ((n.meta?.methods as string[] | undefined) ?? []) : [];
   const click = () => {
-    if (n.kind === 'dir') {
-      onToggle?.();
-      return;
-    }
-    if (n.kind === 'file') {
-      onToggle?.();
-      void select(n.id, { followCode: false });
-      openCode(n.file!);
-      return;
-    }
-    void select(n.id, { reveal: true });
+    if (n.kind === 'dir' || n.kind === 'file') onToggle?.();
+    if (n.kind !== 'dir') goToNode(n);
   };
   return (
     <button className={`tree-row${active ? ' active' : ''}${isActiveFile ? ' open-file' : ''}${n.test ? ' test' : ''}`} style={{ paddingLeft: 8 + depth * 12 }} onClick={click} title={n.file ? `${n.file}${n.startLine && n.kind !== 'file' ? `:${n.startLine}` : ''}` : n.name}>

@@ -5,7 +5,7 @@ import { RangeSet, RangeSetBuilder, type Extension } from '@codemirror/state';
 import type { GraphNode } from '@flocode/protocol';
 import { KIND_COLOR } from '../graphView';
 import { Icon } from '../icons';
-import { client, closeFile, nodeAt, openCode, select, showOnMap, useStore } from '../store';
+import { client, closeFile, nodeAt, openCode, select, setCenterView, showOnMap, useStore } from '../store';
 import { codeTheme, loadLang } from './codeTheme';
 
 const SYMBOL_KINDS = new Set(['class', 'function', 'method']);
@@ -33,13 +33,19 @@ export function CodeView() {
   );
 }
 
-export function FileTabs() {
+/** One tab strip for the center: the map is the first, pinned tab; open files follow. */
+export function EditorTabs() {
   const files = useStore((s) => s.openFiles);
   const active = useStore((s) => s.activeFile);
+  const view = useStore((s) => s.centerView);
   return (
     <div className="file-tabs">
+      <div className={`file-tab map-tab${view === 'map' ? ' on' : ''}`} onClick={() => setCenterView('map')} title="The map">
+        <Icon name="map" size={13} />
+        <span>Map</span>
+      </div>
       {files.map((f) => (
-        <div key={f} className={`file-tab${f === active ? ' on' : ''}`} onClick={() => openCode(f)} title={f} onAuxClick={(e) => e.button === 1 && closeFile(f)}>
+        <div key={f} className={`file-tab${view === 'code' && f === active ? ' on' : ''}`} onClick={() => openCode(f)} title={f} onAuxClick={(e) => e.button === 1 && closeFile(f)}>
           <Icon name="file" size={13} />
           <span>{f.split('/').pop()}</span>
           {drafts.has(f) ? <i className="dirty-dot" /> : null}

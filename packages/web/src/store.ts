@@ -54,7 +54,12 @@ async function redeemLink(code: string): Promise<string | undefined> {
   }
 }
 
-export type RightTab = 'inspect' | 'agent' | 'edits' | 'run';
+/** right panel: about the selection */
+export type RightTab = 'inspect' | 'agent';
+/** left sidebar views, picked in the activity bar: project-wide tools */
+export type LeftView = 'files' | 'io' | 'edits' | 'run';
+/** on a phone only one pane shows at a time: the left views, the map/code, or the selection's details */
+export type MobilePane = 'side' | 'center' | 'right';
 export type CenterView = 'map' | 'code';
 
 export interface Focus {
@@ -86,6 +91,13 @@ interface State {
   detail?: NodeDetail;
   focus?: Focus;
   rightTab: RightTab;
+  /** the open left view; null when the sidebar is collapsed */
+  leftView: LeftView | null;
+  /** the command palette: closed, or open with this starting text ('>' = commands) */
+  palette: string | null;
+  /** the "open another project" path form in the title bar */
+  addingProject: boolean;
+  mobilePane: MobilePane;
   edits: EditProposal[];
   sessions: AgentSessionInfo[];
   sessionId?: string;
@@ -101,6 +113,8 @@ interface State {
   activeFile?: string;
   /** where the code reader should scroll to; tick re-triggers the same target */
   codeTarget?: { line: number; endLine?: number; tick: number };
+  /** whether back / forward navigation has somewhere to go */
+  nav: { back: boolean; forward: boolean };
 }
 
 export const useStore = create<State>(() => ({
@@ -116,6 +130,10 @@ export const useStore = create<State>(() => ({
   showImports: false,
   expanded: new Set(),
   rightTab: 'inspect',
+  leftView: 'files',
+  palette: null,
+  addingProject: false,
+  mobilePane: 'center',
   edits: [],
   sessions: [],
   events: [],
@@ -123,6 +141,7 @@ export const useStore = create<State>(() => ({
   fitTick: 0,
   centerView: 'map',
   openFiles: [],
+  nav: { back: false, forward: false },
 }));
 
 const set = useStore.setState;
@@ -153,6 +172,7 @@ export async function boot() {
   set({ ai: info.ai, showAiSetup: !info.ai.configured && !info.ai.locked, containerRuntime: info.containerRuntime, projects });
   const pid = get().projectId && projects.some((p) => p.id === get().projectId) ? get().projectId : projects[0]?.id;
   if (pid) await openProject(pid);
+  initNav(!linkTarget?.node);
   if (linkTarget?.node) void applyLinkTarget(linkTarget.node, linkTarget.flow);
 
   client.on('project.updated', (p) => set((s) => ({ projects: s.projects.some((x) => x.id === p.id) ? s.projects.map((x) => (x.id === p.id ? p : x)) : [...s.projects, p] })));
@@ -205,7 +225,8 @@ export async function boot() {
 
 export async function openProject(projectId: string) {
   localStorage.setItem('nx-project', projectId);
-  history.replaceState(null, '', `${location.pathname}#project=${encodeURIComponent(projectId)}`);
+  // once navigation history runs, it owns the address (each entry carries its project)
+  if (!navReady) history.replaceState(history.state, '', projectUrl(projectId));
   set({ projectId, graph: undefined, byId: new Map(), selectedId: undefined, detail: undefined, focus: undefined, expanded: new Set(), events: [], sessionId: undefined, openFiles: [], activeFile: undefined, centerView: 'map' });
   await Promise.all([loadGraph(), loadEdits(), loadSessions(), loadRuntime(), client.call('container.status', { projectId }).then((c) => set({ container: c }), () => {})]);
 }
@@ -283,13 +304,19 @@ export async function sendToAgent(text: string) {
 }
 
 export async function select(nodeId: string | undefined, opts: { keepTab?: boolean; reveal?: boolean; followCode?: boolean } = {}) {
-  if (!nodeId) return set({ selectedId: undefined, detail: undefined });
+  if (!nodeId) {
+    set({ selectedId: undefined, detail: undefined });
+    recordNav();
+    return;
+  }
   set({ selectedId: nodeId, ...(opts.keepTab ? {} : { rightTab: 'inspect' as RightTab }) });
+  recordNav();
   if (opts.reveal) reveal([nodeId]);
   // while reading code, picking a node elsewhere jumps the reader to it
   if (opts.followCode !== false && get().centerView === 'code') {
     const n = get().byId.get(nodeId);
-    if (n?.file && n.kind !== 'dir') openCode(n.file, n.kind === 'file' ? undefined : n.startLine, n.kind === 'file' ? undefined : n.endLine);
+    // the reader follows quietly: on a phone, stay on the pane the user is reading
+    if (n?.file && n.kind !== 'dir') openCode(n.file, n.kind === 'file' ? undefined : n.startLine, n.kind === 'file' ? undefined : n.endLine, { keepPane: true });
   }
   const projectId = get().projectId!;
   try {
@@ -349,21 +376,74 @@ export function expandToLevel(level: 'dirs' | 'files' | 'symbols') {
   }
   for (const g of get().expanded) if (g.startsWith('group:')) exp.add(g);
   set({ expanded: exp, focus: undefined, fitTick: get().fitTick + 1 });
+  recordNav('replace');
 }
 
 export function setFocus(f: Focus | undefined) {
-  set({ focus: f, fitTick: get().fitTick + 1, ...(f ? { centerView: 'map' as CenterView } : {}) });
+  set({ focus: f, fitTick: get().fitTick + 1, ...(f ? { centerView: 'map' as CenterView, mobilePane: 'center' as MobilePane } : {}) });
+  recordNav();
+}
+
+/** Activity bar: open a view, or collapse the sidebar when it is already showing. */
+export function toggleLeftView(v: LeftView) {
+  set((s) => ({ leftView: s.leftView === v ? null : v }));
+}
+
+export function showLeftView(v: LeftView) {
+  set({ leftView: v, mobilePane: 'side' });
+}
+
+/** The AI switch: one action turns every AI feature off (or on). Not set up yet → opens setup. */
+export async function toggleAi() {
+  const ai = get().ai;
+  if (!ai || ai.locked) return;
+  if (!ai.configured || !ai.providers.length) return set({ showAiSetup: true });
+  try {
+    await client.call('ai.setEnabled', { enabled: !ai.enabled });
+  } catch (e) {
+    setError(e);
+  }
+}
+
+export function reindex() {
+  const projectId = get().projectId;
+  if (projectId) void client.call('index.rebuild', { projectId }).catch(setError);
+}
+
+/** Pick a node from a list (palette, tree): files open in the reader, the rest show on the map. */
+export function goToNode(n: GraphNode) {
+  if (n.kind === 'file' && n.file) {
+    void select(n.id, { followCode: false });
+    openCode(n.file);
+  } else {
+    void select(n.id, { reveal: true });
+    set({ mobilePane: 'right' }); // picked from a list: show what it is
+  }
+}
+
+export function openPalette(text = '') {
+  set({ palette: text });
+}
+
+export function closePalette() {
+  set({ palette: null });
+}
+
+export function setCenterView(v: CenterView) {
+  set({ centerView: v, mobilePane: 'center' });
+  recordNav();
 }
 
 const MAX_TABS = 8;
 
 /** Open a file in the code reader (as a tab), optionally scrolled to a line range. */
-export function openCode(path: string, line?: number, endLine?: number) {
+export function openCode(path: string, line?: number, endLine?: number, opts: { keepPane?: boolean } = {}) {
   set((s) => {
     let tabs = s.openFiles.includes(path) ? s.openFiles : [...s.openFiles, path];
     if (tabs.length > MAX_TABS) tabs = tabs.slice(tabs.length - MAX_TABS); // drop the oldest; `path` is last
-    return { openFiles: tabs, activeFile: path, centerView: 'code', codeTarget: { line: line ?? 1, endLine, tick: (s.codeTarget?.tick ?? 0) + 1 } };
+    return { openFiles: tabs, activeFile: path, centerView: 'code', ...(opts.keepPane ? {} : { mobilePane: 'center' as MobilePane }), codeTarget: { line: line ?? 1, endLine, tick: (s.codeTarget?.tick ?? 0) + 1 } };
   });
+  recordNav();
 }
 
 export function closeFile(path: string) {
@@ -374,10 +454,11 @@ export function closeFile(path: string) {
     const next = tabs[Math.min(i, tabs.length - 1)];
     return { openFiles: tabs, activeFile: next, centerView: next ? s.centerView : 'map' };
   });
+  recordNav('replace');
 }
 
 export function showOnMap(nodeId: string) {
-  set({ centerView: 'map', focus: undefined });
+  set({ centerView: 'map', focus: undefined, mobilePane: 'center' });
   void select(nodeId, { reveal: true, keepTab: true, followCode: false });
 }
 
@@ -396,7 +477,7 @@ export async function traceFlow(nodeId: string, direction: 'down' | 'up') {
 }
 
 export function addToAgentContext(id: string) {
-  set((s) => ({ agentContext: s.agentContext.includes(id) ? s.agentContext : [...s.agentContext, id], rightTab: 'agent' }));
+  set((s) => ({ agentContext: s.agentContext.includes(id) ? s.agentContext : [...s.agentContext, id], rightTab: 'agent', mobilePane: 'right' }));
 }
 
 /** Map "path/to/file.ts:42" to the innermost node there. */
@@ -416,4 +497,149 @@ export function nodeAt(file: string, line?: number): GraphNode | undefined {
     }
   }
   return best;
+}
+
+// ---------- navigation history (back / forward) ----------
+//
+// Each place the user lands (selected node, map vs code, open file + line, flow focus) becomes a
+// browser history entry. Going back is then plain browser navigation, so the mouse's back/forward
+// buttons, Alt+←/→ and trackpad swipes all work, as does the toolbar's ←/→.
+
+interface NavLoc {
+  projectId: string;
+  selectedId?: string;
+  centerView: CenterView;
+  activeFile?: string;
+  line?: number;
+  endLine?: number;
+  focus?: Focus;
+}
+interface NavState {
+  nav: { idx: number; loc: NavLoc };
+}
+
+const NAV_MAX_KEY = 'nx-nav-max';
+let navReady = false;
+let restoring = false;
+let navIdx = 0;
+/** furthest entry reachable by forward: kept across reloads of this tab */
+let navMax = 0;
+let pending: 'push' | 'replace' | undefined;
+
+function projectUrl(projectId: string) {
+  return `${location.pathname}#project=${encodeURIComponent(projectId)}`;
+}
+
+function currentLoc(): NavLoc | undefined {
+  const s = get();
+  if (!s.projectId) return undefined;
+  return {
+    projectId: s.projectId,
+    selectedId: s.selectedId,
+    centerView: s.centerView,
+    activeFile: s.activeFile,
+    line: s.centerView === 'code' ? s.codeTarget?.line : undefined,
+    endLine: s.centerView === 'code' ? s.codeTarget?.endLine : undefined,
+    focus: s.focus,
+  };
+}
+
+function navState(): NavState['nav'] | undefined {
+  const st = history.state as Partial<NavState> | null;
+  return st?.nav && typeof st.nav.idx === 'number' ? st.nav : undefined;
+}
+
+function syncNav() {
+  sessionStorage.setItem(NAV_MAX_KEY, String(navMax));
+  set({ nav: { back: navIdx > 0, forward: navIdx < navMax } });
+}
+
+/**
+ * Record where the user is now. Several changes in one tick (select + open code) make one entry;
+ * 'replace' updates the current entry instead of adding one (closing a tab, clearing focus).
+ */
+function recordNav(mode: 'push' | 'replace' = 'push') {
+  if (!navReady || restoring) return;
+  if (!pending) setTimeout(commitNav, 0);
+  if (mode === 'push' || !pending) pending = mode;
+}
+
+function commitNav() {
+  const mode = pending;
+  pending = undefined;
+  if (!mode || restoring) return;
+  const loc = currentLoc();
+  if (!loc) return;
+  const cur = navState();
+  if (cur && JSON.stringify(cur.loc) === JSON.stringify(loc)) return; // nothing moved
+  if (mode === 'push' && cur) {
+    navIdx = cur.idx + 1;
+    navMax = navIdx; // a new branch drops the old forward entries
+    history.pushState({ nav: { idx: navIdx, loc } } satisfies NavState, '', projectUrl(loc.projectId));
+  } else {
+    history.replaceState({ nav: { idx: navIdx, loc } } satisfies NavState, '', projectUrl(loc.projectId));
+  }
+  syncNav();
+}
+
+async function restoreNav(loc: NavLoc) {
+  restoring = true;
+  pending = undefined;
+  try {
+    if (loc.projectId !== get().projectId) {
+      if (!get().projects.some((p) => p.id === loc.projectId)) return;
+      await openProject(loc.projectId);
+    }
+    const s = get();
+    if (loc.centerView === 'code' && loc.activeFile) openCode(loc.activeFile, loc.line, loc.endLine);
+    else set({ centerView: loc.centerView, ...(loc.activeFile && s.openFiles.includes(loc.activeFile) ? { activeFile: loc.activeFile } : {}) });
+    if (JSON.stringify(loc.focus) !== JSON.stringify(get().focus)) set({ focus: loc.focus, fitTick: get().fitTick + 1 });
+    const id = loc.selectedId && get().byId.has(loc.selectedId) ? loc.selectedId : undefined;
+    if (id !== get().selectedId) void select(id, { reveal: !loc.focus, followCode: false });
+  } finally {
+    restoring = false;
+  }
+}
+
+function initNav(restoreFromHistory: boolean) {
+  const cur = navState();
+  navMax = Number(sessionStorage.getItem(NAV_MAX_KEY)) || 0;
+  if (cur && cur.loc.projectId === get().projectId) {
+    // reload: keep our place in this tab's history and reopen what was showing
+    navIdx = cur.idx;
+    navMax = Math.max(navMax, navIdx);
+    if (restoreFromHistory) void restoreNav(cur.loc);
+  } else {
+    navIdx = cur?.idx ?? 0;
+    navMax = Math.max(navMax, navIdx);
+    const loc = currentLoc();
+    if (loc) history.replaceState({ nav: { idx: navIdx, loc } } satisfies NavState, '', projectUrl(loc.projectId));
+  }
+  navReady = true;
+  syncNav();
+  // the mouse's back button on the first entry would leave flocode: keep the user here
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 3 && navIdx === 0) e.preventDefault();
+  });
+  window.addEventListener('popstate', (e) => {
+    const nav = (e.state as Partial<NavState> | null)?.nav;
+    if (!nav) return;
+    navIdx = nav.idx;
+    syncNav();
+    void restoreNav(nav.loc);
+  });
+}
+
+export function navBack() {
+  if (navIdx > 0) history.back();
+}
+
+export function navForward() {
+  if (navIdx < navMax) history.forward();
+}
+
+/** Switch projects from the UI: a navigation step like any other. */
+export async function switchProject(projectId: string) {
+  await openProject(projectId);
+  recordNav();
 }

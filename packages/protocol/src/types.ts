@@ -98,7 +98,10 @@ export interface Commit {
 }
 
 export interface Summary {
+  /** an Explanation as JSON (see parseExplanation); older caches hold plain text */
   text: string;
+  /** the code changed since this was written */
+  stale?: boolean;
   provider: string;
   hash: string;
   createdAt: number;

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
 import { lineNumbers } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
-import { PROVIDER_LABEL, truncate, type EdgeKind, type GraphNode, type NodeRef, type ProviderId } from '@flocode/protocol';
+import { PROVIDER_LABEL, parseExplanation, truncate, type EdgeKind, type Explanation, type GraphNode, type NodeRef, type ProviderId } from '@flocode/protocol';
 import { EDGE_COLOR, KIND_COLOR, KIND_LABEL } from '../graphView';
 import { Icon } from '../icons';
 import { addToAgentContext, client, openCode, select, setError, showOnMap, traceFlow, useStore } from '../store';
@@ -26,9 +26,9 @@ export function Inspector() {
         <b>Select something</b>
         <span>Click a box on the map or a file in the sidebar.</span>
         <div className="keys">
-          <span><kbd>/</kbd> search</span>
+          <span><kbd>Ctrl K</kbd> find</span>
+          <span><kbd>Alt ←</kbd> back</span>
           <span><kbd>dbl-click</kbd> open box</span>
-          <span><kbd>Esc</kbd> clear</span>
         </div>
       </div>
     );
@@ -127,7 +127,8 @@ export function Inspector() {
           <div className="ai-card">
             <div className="ai-head">
               <Icon name="spark" size={13} />
-              <span>AI summary</span>
+              <span>AI explanation</span>
+              {detail.summary?.stale ? <span className="stale" title="The code changed since this was written: refresh for an up-to-date one">stale</span> : null}
               <span className="spacer" />
               {detail.summary ? (
                 <button className="ghost xs" disabled={busy} onClick={() => void summarize(true)} title={`by ${PROVIDER_LABEL[detail.summary.provider as ProviderId] ?? detail.summary.provider} · refresh`}>
@@ -136,7 +137,7 @@ export function Inspector() {
               ) : null}
             </div>
             {detail.summary ? (
-              <p>{detail.summary.text}</p>
+              <ExplanationView text={detail.summary.text} refs={[...callees, ...detail.children]} />
             ) : (
               <button className="ghost" disabled={busy} onClick={() => void summarize()}>
                 {busy ? 'Reading the code…' : 'Explain this'}
@@ -176,6 +177,89 @@ export function Inspector() {
           </details>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** The AI explanation: gist, pseudocode (or the main parts), data in/out, effects, cautions. */
+function ExplanationView({ text, refs }: { text: string; refs: NodeRef[] }) {
+  const e = useMemo(() => parseExplanation(text), [text]);
+  if (!e) return <p className="ai-plain">{text}</p>; // written before explanations were structured
+  return (
+    <div className="explain">
+      <p className="gist">{e.gist}</p>
+      {e.steps.length ? <Pseudo steps={e.steps} refs={refs} /> : null}
+      {e.input || e.output ? (
+        <div className="io">
+          {e.input ? (
+            <div>
+              <span className="lbl">in</span>
+              {e.input}
+            </div>
+          ) : null}
+          {e.output ? (
+            <div>
+              <span className="lbl">out</span>
+              {e.output}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {e.effects.length ? (
+        <div className="effects">
+          {e.effects.map((x) => (
+            <span key={x} className="effect">{x}</span>
+          ))}
+        </div>
+      ) : null}
+      {e.watch.map((w) => (
+        <div key={w} className="watch">
+          <span>!</span>
+          {w}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const KEYWORD = /^(if|else if|else|elif|for each|for|while|return|throw|raise|try|catch|except|finally|await|yield|break|continue|switch|case|otherwise|then|end)\b/i;
+
+/** Pseudocode lines: keywords picked out, nesting kept, `names` that are nodes are links. */
+function Pseudo({ steps, refs }: { steps: Explanation['steps']; refs: NodeRef[] }) {
+  const byName = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of refs) {
+      m.set(r.name, r.id);
+      const short = r.name.split('.').pop()!;
+      if (!m.has(short)) m.set(short, r.id);
+    }
+    return m;
+  }, [refs]);
+  return (
+    <div className="pseudo">
+      {steps.map((raw, i) => {
+        const indent = Math.min(6, Math.floor((raw.length - raw.trimStart().length) / 2));
+        const line = raw.trim().replace(/^[-*•]\s+|^\d+[.)]\s+/, '');
+        const kw = KEYWORD.exec(line)?.[0];
+        const rest = kw ? line.slice(kw.length) : line;
+        return (
+          <div key={i} className="pl" style={{ paddingLeft: indent * 14 }}>
+            {kw ? <span className="kw">{kw}</span> : null}
+            {rest.split(/(`[^`]+`)/g).map((t, j) => {
+              if (!(t.startsWith('`') && t.endsWith('`') && t.length > 2)) return t;
+              const name = t.slice(1, -1);
+              const id = byName.get(name.replace(/\(.*\)$/, '')) ?? byName.get(name.replace(/\(.*\)$/, '').split('.').pop()!);
+              return id ? (
+                <a key={j} className="nref" onClick={() => void select(id, { reveal: true })} title="Go to it">
+                  {name}
+                </a>
+              ) : (
+                <code key={j}>{name}</code>
+              );
+            })}
+          </div>
+        );
+      })}
     </div>
   );
 }
