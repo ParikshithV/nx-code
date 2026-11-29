@@ -3,13 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { ProviderInfo } from '@flocode/protocol';
+import type { ProviderId, ProviderInfo } from '@flocode/protocol';
 import { VERSION, ensureHome, paths } from '../config.js';
 import { truncateOutput, type Provider, type TurnInput } from './provider.js';
 
 export interface OpenAiEndpoint {
+  name: string;
   baseUrl: string;
   model: string;
+  /** OpenRouter: also route to hosts that may keep or train on prompts */
+  allowDataCollection?: boolean;
   apiKey?: string;
   /** why the key is unavailable, e.g. env var not set */
   missing?: string;
@@ -24,6 +27,14 @@ interface ChatMessage {
 
 const MAX_STEPS = 40;
 const MAX_HISTORY_CHARS = 400_000;
+
+export const isOpenRouter = (baseUrl: string) => {
+  try {
+    return /(^|\.)openrouter\.ai$/.test(new URL(baseUrl).hostname);
+  } catch {
+    return false;
+  }
+};
 
 /** Removes the key (and anything that looks like a bearer token) from text that may reach a client or a log. */
 export function redact(text: string, key?: string): string {
@@ -45,15 +56,16 @@ export function redact(text: string, key?: string): string {
  * argv, a stored conversation, or an agent event.
  */
 export class OpenAiProvider implements Provider {
-  readonly id = 'openai' as const;
-
-  constructor(private endpoint: () => OpenAiEndpoint | undefined) {}
+  constructor(
+    readonly id: ProviderId,
+    private endpoint: () => OpenAiEndpoint | undefined,
+  ) {}
 
   info(): ProviderInfo {
     const e = this.endpoint();
-    if (!e) return { id: 'openai', available: false, reason: 'No OpenAI-compatible endpoint set up.' };
-    if (e.missing) return { id: 'openai', available: false, reason: e.missing };
-    return { id: 'openai', available: true };
+    if (!e) return { id: this.id, available: false, reason: 'This endpoint is no longer set up.' };
+    if (e.missing) return { id: this.id, available: false, reason: e.missing };
+    return { id: this.id, available: true };
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -62,12 +74,20 @@ export class OpenAiProvider implements Provider {
     if (e.missing) throw new Error(e.missing);
     const headers: Record<string, string> = { 'content-type': 'application/json', 'user-agent': `flocode/${VERSION}` };
     if (e.apiKey) headers.authorization = `Bearer ${e.apiKey}`;
+    const extra: Record<string, unknown> = {};
+    if (isOpenRouter(e.baseUrl)) {
+      // attribution by app name only (no referrer); real cost in the usage block;
+      // and unless the user allowed it, only hosts that neither keep nor train on prompts
+      headers['x-title'] = 'flocode';
+      extra.usage = { include: true };
+      if (!e.allowDataCollection) extra.provider = { data_collection: 'deny' };
+    }
     let r: Response;
     try {
       r = await fetch(`${e.baseUrl}/chat/completions`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ model: e.model, ...body }),
+        body: JSON.stringify({ model: e.model, ...extra, ...body }),
         // never forward the Authorization header to another location
         redirect: 'error',
         signal,
@@ -82,7 +102,16 @@ export class OpenAiProvider implements Provider {
       try {
         msg = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text;
       } catch {}
-      const hint = r.status === 401 || r.status === 403 ? ' (check the API key)' : r.status === 404 ? ' (check the base URL and model)' : '';
+      const hint =
+        r.status === 401 || r.status === 403
+          ? ' (check the API key)'
+          : r.status === 402
+            ? ' (out of credits: top up your account)'
+            : r.status === 404
+              ? isOpenRouter(e.baseUrl) && /data policy|no endpoints/i.test(msg)
+                ? ' (no host for this model meets the privacy setting: allow data collection for this endpoint, or pick another model)'
+                : ' (check the base URL and model)'
+              : '';
       throw new Error(redact(`${new URL(e.baseUrl).host} answered ${r.status}${hint}: ${msg.slice(0, 500)}`, e.apiKey));
     }
     return r;
@@ -108,6 +137,7 @@ export class OpenAiProvider implements Provider {
     const history = loadThread(threadId) ?? [{ role: 'system', content: t.systemPrompt } as ChatMessage];
     history.push({ role: 'user', content: t.prompt });
 
+    let cost: number | undefined;
     const mcp = new Client({ name: 'flocode-openai', version: VERSION });
     await mcp.connect(new StreamableHTTPClientTransport(new URL(t.mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${t.mcpToken}` } } }));
     try {
@@ -117,7 +147,7 @@ export class OpenAiProvider implements Provider {
       const seen = new Map<string, number>();
       for (let step = 0; step < MAX_STEPS; step++) {
         const r = await this.post({ messages: trim(history), tools: fnTools, stream: true }, t.signal);
-        const msg = await readStream(r, t.signal, (delta) => t.emit({ type: 'text', delta }));
+        const msg = await readStream(r, t.signal, (delta) => t.emit({ type: 'text', delta }), (c) => (cost = (cost ?? 0) + c));
         history.push(msg);
         if (!msg.tool_calls?.length) break;
         if (msg.content) t.emit({ type: 'text', delta: '\n\n' });
@@ -156,7 +186,7 @@ export class OpenAiProvider implements Provider {
       saveThread(threadId, history);
       await mcp.close().catch(() => {});
     }
-    return {};
+    return { costUsd: cost };
   }
 }
 
@@ -182,7 +212,7 @@ export function parseArgs(raw: string | undefined): Record<string, unknown> | un
 }
 
 /** Server-sent events from a streamed chat completion → one assistant message. */
-async function readStream(r: Response, signal: AbortSignal, onText: (d: string) => void): Promise<ChatMessage> {
+async function readStream(r: Response, signal: AbortSignal, onText: (d: string) => void, onCost?: (usd: number) => void): Promise<ChatMessage> {
   const msg: ChatMessage = { role: 'assistant', content: '' };
   const calls: { id: string; name: string; args: string }[] = [];
   if (!r.body) throw new Error('empty response');
@@ -193,12 +223,17 @@ async function readStream(r: Response, signal: AbortSignal, onText: (d: string) 
     if (!line.startsWith('data:')) return;
     const data = line.slice(5).trim();
     if (!data || data === '[DONE]') return;
-    let j: { choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[] };
+    let j: {
+      choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
+      usage?: { cost?: number };
+    };
     try {
       j = JSON.parse(data);
     } catch {
       return;
     }
+    // OpenRouter reports the request's cost in the last chunk
+    if (typeof j.usage?.cost === 'number' && Number.isFinite(j.usage.cost)) onCost?.(j.usage.cost);
     const d = j.choices?.[0]?.delta;
     if (!d) return;
     if (d.content) {

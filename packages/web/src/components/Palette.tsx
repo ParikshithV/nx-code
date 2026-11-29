@@ -4,6 +4,8 @@ import { KIND_COLOR, KIND_LABEL } from '../graphView';
 import { Icon } from '../icons';
 import {
   addToAgentContext,
+  client,
+  setError,
   closePalette,
   expandToLevel,
   goToNode,
@@ -51,7 +53,7 @@ function useCommands(): Command[] {
     const out: Command[] = [];
     const add = (group: string, icon: string, title: string, run: () => void, keys?: string) => out.push({ id: `${group}:${title}`, group, icon, title, run, keys });
     const sel = s.selectedId ? s.byId.get(s.selectedId) : undefined;
-    const aiOn = !!s.ai?.active;
+    const aiOn = !!s.ai?.agents;
 
     if (s.nav.back) add('Go', 'back', 'Go back', navBack, 'Alt ←');
     if (s.nav.forward) add('Go', 'forward', 'Go forward', navForward, 'Alt →');
@@ -89,15 +91,22 @@ function useCommands(): Command[] {
     add('Project', 'history', 'Re-index this project', reindex);
 
     if (s.ai && !s.ai.locked) {
-      add('AI', 'spark', !s.ai.configured || !s.ai.providers.length ? 'Set up AI…' : aiOn ? 'Turn AI off' : 'Turn AI on', () => void toggleAi());
+      add('AI', 'spark', !s.ai.configured || (!s.ai.providers.length && !s.ai.judge.configured) ? 'Set up AI…' : s.ai.active ? 'Turn AI off' : 'Turn AI on', () => void toggleAi());
       add('AI', 'gear', 'AI settings…', () => useStore.setState({ showAiSetup: true }));
+      const project = s.projects.find((p) => p.id === s.projectId);
+      if (s.ai.judge.active && project) {
+        const on = project.settings.judge !== false;
+        add('AI', 'spark', on ? 'Turn Jev off for this project' : 'Turn Jev on for this project', () =>
+          void client.call('projects.update', { projectId: project.id, settings: { judge: !on } }).catch(setError),
+        );
+      }
     }
     if (aiOn) add('AI', 'spark', 'New agent conversation', () => useStore.setState({ sessionId: undefined, events: [], rightTab: 'agent' }));
     return out;
   }, [s]);
 }
 
-type Item = { kind: 'node'; node: GraphNode } | { kind: 'cmd'; cmd: Command };
+type Item = { kind: 'node'; node: GraphNode; group?: string; p?: number } | { kind: 'cmd'; cmd: Command };
 
 /** Ctrl+K / Ctrl+P / `/`: find any file or symbol by name; start with `>` to run a command. */
 export function Palette() {
@@ -116,6 +125,25 @@ function PaletteBox({ initial }: { initial: string }) {
   const list = useRef<HTMLDivElement>(null);
   const isCmd = q.startsWith('>');
   const term = (isCmd ? q.slice(1) : q).trim().toLowerCase();
+  const projectId = useStore((s) => s.projectId);
+  const jevOn = useStore((s) => !!s.ai?.judge.active && s.projects.find((p) => p.id === s.projectId)?.settings.judge !== false);
+  // a phrase ("where are sessions saved"): Jev ranks likely matches; names still match as before
+  const [smart, setSmart] = useState<{ term: string; nodes: GraphNode[]; scores: Record<string, number> }>();
+  const phrase = !isCmd && jevOn && term.split(/\s+/).filter((w) => w.length > 2).length >= 2;
+  useEffect(() => {
+    if (!phrase || !projectId) return;
+    let live = true;
+    const t = setTimeout(() => {
+      client.call('graph.smartSearch', { projectId, query: term, limit: 5 }).then(
+        (r) => live && r.ranked && setSmart({ term, nodes: r.nodes, scores: r.scores ?? {} }),
+        () => {},
+      );
+    }, 450);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [phrase, term, projectId]);
 
   const items = useMemo((): Item[] => {
     if (isCmd) return commands.filter((c) => !term || matches(`${c.group} ${c.title}`, term)).map((cmd) => ({ kind: 'cmd', cmd }));
@@ -124,13 +152,19 @@ function PaletteBox({ initial }: { initial: string }) {
       const files = [...openFiles].reverse().map((f) => byId.get(`file:${f}`)).filter((n): n is GraphNode => !!n);
       return files.map((node) => ({ kind: 'node', node }));
     }
-    return (graph?.nodes ?? [])
+    const ranked: Item[] =
+      phrase && smart?.term === term
+        ? smart.nodes.filter((n) => (smart.scores[n.id] ?? 0) >= 0.05).map((node) => ({ kind: 'node', node, group: "Jev's best matches", p: smart.scores[node.id] }))
+        : [];
+    const shown = new Set(ranked.map((x) => (x as { node: GraphNode }).node.id));
+    const byName: Item[] = (graph?.nodes ?? [])
       .map((n) => [score(n, term) - (n.test ? 5 : 0) - (n.kind === 'dir' ? 10 : 0), n] as const)
-      .filter(([sc]) => sc > 0)
+      .filter(([sc, n]) => sc > 0 && !shown.has(n.id))
       .sort((a, b) => b[0] - a[0] || a[1].name.length - b[1].name.length)
       .slice(0, 60)
-      .map(([, node]) => ({ kind: 'node', node }));
-  }, [isCmd, term, commands, graph, openFiles, byId]);
+      .map(([, node]) => ({ kind: 'node', node, group: ranked.length ? 'By name' : undefined }));
+    return [...ranked, ...byName];
+  }, [isCmd, term, commands, graph, openFiles, byId, phrase, smart]);
 
   useEffect(() => setCur(0), [q]);
   useEffect(() => {
@@ -154,7 +188,7 @@ function PaletteBox({ initial }: { initial: string }) {
             autoFocus
             value={q}
             spellCheck={false}
-            placeholder="Find a file or symbol · type > for commands"
+            placeholder={jevOn ? 'Find a file or symbol, or describe it · > for commands' : 'Find a file or symbol · type > for commands'}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') closePalette();
@@ -167,7 +201,7 @@ function PaletteBox({ initial }: { initial: string }) {
         <div className="pal-list" ref={list}>
           {!items.length ? (
             <div className="pal-empty">
-              {isCmd ? 'No matching command' : term ? 'No matching file or symbol' : (
+              {isCmd ? 'No matching command' : term ? (phrase ? 'No match by name yet; asking Jev…' : 'No matching file or symbol') : (
                 <>
                   Type a name to find it · <kbd>&gt;</kbd> for commands · <kbd>Alt ←</kbd> to go back
                 </>
@@ -175,7 +209,8 @@ function PaletteBox({ initial }: { initial: string }) {
             </div>
           ) : null}
           {items.map((it, i) => {
-            const head = it.kind === 'cmd' && it.cmd.group !== lastGroup ? (lastGroup = it.cmd.group) : null;
+            const group = it.kind === 'cmd' ? it.cmd.group : it.group;
+            const head = group && group !== lastGroup ? (lastGroup = group) : null;
             return (
               <div key={it.kind === 'cmd' ? it.cmd.id : it.node.id}>
                 {head ? <div className="pal-group">{head}</div> : null}
@@ -191,6 +226,7 @@ function PaletteBox({ initial }: { initial: string }) {
                       <Icon name={it.node.kind} size={14} style={{ color: KIND_COLOR[it.node.kind] }} />
                       <span className="nm">{it.node.name}</span>
                       <span className="sub">{it.node.file && it.node.kind !== 'file' ? `${it.node.file}${it.node.startLine ? `:${it.node.startLine}` : ''}` : it.node.file ?? KIND_LABEL[it.node.kind]}</span>
+                      {it.p !== undefined ? <span className="how" title="How likely Jev thinks this is what you mean">{Math.round(it.p * 100)}%</span> : null}
                     </>
                   )}
                 </button>

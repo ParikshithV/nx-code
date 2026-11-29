@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import {
   KIND_GLYPH,
-  PROVIDER_LABEL,
+  providerLabel,
+  ROLES,
   refLabel,
   structuralSummary,
   explanationLines,
@@ -13,7 +14,8 @@ import {
   type NodeRef,
   type NxClient,
   type ProjectInfo,
-  type ProviderId,
+  type AiState,
+  type Summary,
 } from '@flocode/protocol';
 import { BORDER, Hints, InputText, Scroll, THEME, clip, useLineInput, wrap, type Line } from './ui.js';
 import { pipelineLines, refRow, uniqueRefs } from './views.js';
@@ -57,6 +59,7 @@ export function ExploreTab({
   height,
   width,
   ai,
+  aiState,
   request,
   onAsk,
   onContext,
@@ -70,6 +73,8 @@ export function ExploreTab({
   width: number;
   /** AI features (explain, ask agent) are offered only when on */
   ai: boolean;
+  /** for provider names in explanations */
+  aiState?: AiState;
   request?: ExploreRequest;
   onAsk(n: GraphNode): void;
   onContext(c: ExploreContext): void;
@@ -135,8 +140,29 @@ export function ExploreTab({
         })
         .catch((e) => setMsg(e.message));
     }, 100);
-    return () => clearTimeout(t);
-  }, [query, client, project.id]);
+    // a phrase ("where are sessions saved") while Jev is on: its best matches go first
+    const phrase = !!aiState?.judge.active && project.settings.judge !== false && query.trim().split(/\s+/).filter((w) => w.length > 2).length >= 2;
+    let live = true;
+    const t2 = phrase
+      ? setTimeout(() => {
+          client
+            .call('graph.smartSearch', { projectId: project.id, query, limit: 8 })
+            .then((r) => {
+              if (!live || !r.ranked) return;
+              const top = r.nodes.filter((n) => (r.scores?.[n.id] ?? 0) >= 0.05);
+              const ids = new Set(top.map((n) => n.id));
+              setResults((cur) => [...top, ...cur.filter((n) => !ids.has(n.id))]);
+              setMsg(top.length ? `first ${top.length} ranked by Jev` : '');
+            })
+            .catch(() => {});
+        }, 450)
+      : undefined;
+    return () => {
+      live = false;
+      clearTimeout(t);
+      clearTimeout(t2);
+    };
+  }, [query, client, project.id, aiState?.judge.active, project.settings.judge]);
 
   /** sections when browsing, a flat ranked list when filtering */
   const rows = useMemo((): BrowseRow[] => {
@@ -155,7 +181,7 @@ export function ExploreTab({
   const move = (d: number) => setSel((s) => Math.max(0, Math.min(pickable.length - 1, s + d)));
 
   /** the node's details below the neighbourhood; contents and tests can be picked (Tab) */
-  const details = useMemo(() => (detail ? detailLines(detail, width) : []), [detail, width]);
+  const details = useMemo(() => (detail ? detailLines(detail, width, aiState) : []), [detail, width, aiState]);
   const insideIds = useMemo(() => details.flatMap((l) => (l.id ? [l.id] : [])), [details]);
 
   // live preview of the highlighted row, without opening it
@@ -329,8 +355,8 @@ export function ExploreTab({
     const n = detail.node;
     const narrow = width < 80;
     const colW = Math.max(18, Math.floor((width - 12) / 3));
-    const facts = structuralSummary(detail).flatMap((l) => wrap(l, width - 4));
-    const aiLines = detail.summary ? [...explanationLines(detail.summary.text), `— ${PROVIDER_LABEL[detail.summary.provider as ProviderId] ?? detail.summary.provider}${detail.summary.stale ? ' · stale' : ''}`].flatMap((l) => wrap(l, width - 2)).slice(0, height < 30 ? 6 : 12) : [];
+    const facts = [...roleLine(detail), ...structuralSummary(detail)].flatMap((l) => wrap(l, width - 4));
+    const aiLines = detail.summary ? summaryLines(detail.summary, aiState).flatMap((l) => wrap(l, width - 2)).slice(0, height < 30 ? 6 : 12) : [];
     // the neighbour boxes shrink on short screens so the whole view always fits
     const fixedH = 1 + (n.signature ? 1 : 0) + (stack.length > 1 ? 1 : 0) + facts.length + aiLines.length + 1 + 3 + 3;
     const rows = Math.max(1, Math.min(7, Math.max(2, callers.length, callees.length), height - fixedH));
@@ -455,7 +481,7 @@ export function ExploreTab({
         </Box>
         {split ? (
           <Box flexDirection="column" width={width - listW - 1} marginLeft={1} borderStyle={BORDER} borderColor={THEME.border} borderTop={false} borderRight={false} borderBottom={false} paddingLeft={1}>
-            {cur && preview?.node.id === cur.id ? <Preview d={preview} width={width - listW - 4} height={listH} /> : <Text color={THEME.muted}>{cur ? '…' : ''}</Text>}
+            {cur && preview?.node.id === cur.id ? <Preview d={preview} ai={aiState} width={width - listW - 4} height={listH} /> : <Text color={THEME.muted}>{cur ? '…' : ''}</Text>}
           </Box>
         ) : null}
       </Box>
@@ -482,7 +508,7 @@ function BrowseItem({ n, on, width }: { n: GraphNode; on: boolean; width: number
 }
 
 /** What the highlighted node is, at a glance: where it lives, who uses it, what it uses, then its code. */
-function Preview({ d, width, height }: { d: NodeDetail; width: number; height: number }) {
+function Preview({ d, width, height, ai }: { d: NodeDetail; width: number; height: number; ai?: AiState }) {
   const n = d.node;
   const lines: Line[] = [];
   const push = (text: string, o: Partial<Line> = {}) => wrap(text, width).forEach((t) => lines.push({ text: t, ...o }));
@@ -500,10 +526,10 @@ function Preview({ d, width, height }: { d: NodeDetail; width: number; height: n
   side('in  ←', ins);
   side('out →', outs);
   lines.push({ text: '' });
-  structuralSummary(d).forEach((l) => push(`• ${l}`, { color: '#c9d1dc' }));
+  [...roleLine(d), ...structuralSummary(d)].forEach((l) => push(`• ${l}`, { color: '#c9d1dc' }));
   if (d.summary) {
     lines.push({ text: '' });
-    explanationLines(d.summary.text).forEach((l) => push(l, { color: THEME.accent2 }));
+    summaryLines(d.summary, ai).forEach((l) => push(l, { color: l.startsWith('⚠') ? THEME.warn : l.startsWith('—') ? THEME.muted : THEME.accent2 }));
   }
   if (d.source && n.kind !== 'dir' && lines.length < height - 2) {
     lines.push({ text: '' });
@@ -517,10 +543,31 @@ function Preview({ d, width, height }: { d: NodeDetail; width: number; height: n
 }
 
 /** Runtime, contents, tests, history and source of a node; contents and tests carry ids so they can be opened. */
-function detailLines(detail: NodeDetail, width: number): DLine[] {
+/** An explanation as lines, with Jev's checks: claims it could not find in the code, or that it still matches changed code. */
+function summaryLines(s: Summary, ai?: AiState): string[] {
+  const out = explanationLines(s.text);
+  for (const c of s.check?.unsupported ?? []) out.push(`⚠ not supported by the code (Jev): ${c}`);
+  const kept = s.check?.revalidatedAt ? ' · still matches the code (Jev)' : '';
+  out.push(`— ${providerLabel(s.provider, ai)}${s.stale ? ' · stale' : kept}`);
+  return out;
+}
+
+/** Jev's role for a node, as a fact line */
+function roleLine(d: Pick<NodeDetail, 'role'>): string[] {
+  return d.role ? [`${ROLES[d.role.id].label} (Jev ${Math.round(d.role.p * 100)}%): ${ROLES[d.role.id].hint}`] : [];
+}
+
+function detailLines(detail: NodeDetail, width: number, ai?: AiState): DLine[] {
   const n = detail.node;
   const lines: DLine[] = [];
   const push = (text: string, o: Partial<DLine> = {}) => wrap(text, width - 2).forEach((t) => lines.push({ text: t, ...o }));
+  if (detail.suggestions?.length) {
+    push(`possible runtime links (Jev, ${detail.suggestions.length}) · not in the graph yet; Enter opens the other side`, { bold: true, color: THEME.accent });
+    for (const x of detail.suggestions.slice(0, 12)) {
+      const out = x.from === n.id;
+      lines.push({ text: truncate(`  ${out ? '→' : '←'} ${out ? x.toName : x.fromName}  via "${x.value}"  ${Math.round(x.p * 100)}%`, width - 2), id: out ? x.to : x.from, color: THEME.accent2 });
+    }
+  }
   if (detail.runtime) push(`runtime  ${detail.runtime.count} calls · ${detail.runtime.errors} errors · avg ${detail.runtime.avgMs.toFixed(1)}ms · p95 ${detail.runtime.p95Ms.toFixed(1)}ms`, { color: THEME.ok });
   if (detail.children.length) {
     push(`contains (${detail.children.length})`, { bold: true, color: THEME.accent });

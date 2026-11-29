@@ -7,7 +7,7 @@ import type { Graph } from '@flocode/protocol';
 import type { Store } from '../store.js';
 import { extractFile, type FileFacts } from './extract.js';
 import { isIndexable, langForPath } from './languages.js';
-import { link } from './link.js';
+import { link, type AmbiguousCall, type LinkCandidate } from './link.js';
 
 const run = promisify(execFile);
 
@@ -76,7 +76,7 @@ async function listFiles(root: string, extra: string[]): Promise<string[]> {
 export const hashOf = (s: string) => crypto.createHash('sha1').update(s).digest('hex');
 
 /** Bump when extraction changes so cached facts are rebuilt. */
-const EXTRACTOR_VERSION = 3;
+const EXTRACTOR_VERSION = 5;
 const factsKey = (content: string) => `${EXTRACTOR_VERSION}:${hashOf(content)}`;
 
 export interface IndexerEvents {
@@ -84,6 +84,8 @@ export interface IndexerEvents {
   onState(indexing: boolean): void;
   /** include annotations written by AI agents (false while AI is off) */
   showAgentAnnotations(): boolean;
+  /** cached judgments for ambiguous calls; undefined while Jev is off for this project */
+  callHints?(): ((site: AmbiguousCall) => Record<string, number> | undefined) | undefined;
 }
 
 /**
@@ -92,6 +94,11 @@ export interface IndexerEvents {
  */
 export class Indexer {
   graph?: Graph;
+  /** ambiguous call sites from the last link */
+  ambiguous: AmbiguousCall[] = [];
+  /** node pairs that share a key string but have no link, from the last link */
+  linkCandidates: LinkCandidate[] = [];
+  private lastDuration = 0;
   private facts = new Map<string, FileFacts>();
   private watcher?: fs.FSWatcher;
   private dirty = new Set<string>();
@@ -188,7 +195,12 @@ export class Indexer {
 
   private relink(durationMs: number) {
     if (this.disposed) return;
-    const g = link([...this.facts.values()], durationMs);
+    const ambiguous: AmbiguousCall[] = [];
+    const linkCandidates: LinkCandidate[] = [];
+    const g = link([...this.facts.values()], durationMs, { callHints: this.events.callHints?.(), ambiguous, linkCandidates });
+    this.ambiguous = ambiguous;
+    this.linkCandidates = linkCandidates;
+    this.lastDuration = durationMs;
     const ids = new Set(g.nodes.map((n) => n.id));
     const agentToo = this.events.showAgentAnnotations();
     for (const a of this.store.annotations()) {
@@ -199,6 +211,12 @@ export class Indexer {
     this.graph = g;
     this.store.saveGraph(g);
     this.events.onIndexed(g);
+  }
+
+  /** Link again from the facts in memory (no parsing): after new judgments or a switch change. */
+  relinkNow() {
+    if (this.running || !this.facts.size) return;
+    this.relink(this.lastDuration);
   }
 
   /** Re-index only the given files (after an edit or a watcher event). */

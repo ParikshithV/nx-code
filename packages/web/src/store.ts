@@ -194,21 +194,23 @@ export async function boot() {
       if (event.type === 'text' && last?.type === 'text') return { events: [...s.events.slice(0, -1), { ...last, delta: last.delta + event.delta }] };
       return { events: [...s.events, event] };
     });
-    if (event.type === 'highlight' && event.nodeIds.length && get().ai?.active) setFocus({ nodeIds: event.nodeIds, note: event.note, kind: 'highlight' });
+    if (event.type === 'highlight' && event.nodeIds.length && get().ai?.agents) setFocus({ nodeIds: event.nodeIds, note: event.note, kind: 'highlight' });
   });
   client.on('ai.updated', (ai) => {
-    const flipped = ai.active !== !!get().ai?.active;
+    const prev = get().ai;
+    const flipped = ai.active !== !!prev?.active || ai.agents !== !!prev?.agents || ai.judge.active !== !!prev?.judge.active;
     set({ ai });
     if (!flipped) return; // e.g. provider availability refreshed
     set((s) => ({
-      rightTab: !ai.active && s.rightTab === 'agent' ? 'inspect' : s.rightTab,
-      agentContext: ai.active ? s.agentContext : [],
+      rightTab: !ai.agents && s.rightTab === 'agent' ? 'inspect' : s.rightTab,
+      agentContext: ai.agents ? s.agentContext : [],
       // an agent's highlight is AI output: drop it with AI
       focus: !ai.active && s.focus?.kind === 'highlight' ? undefined : s.focus,
     }));
     const sel = get().selectedId;
     if (sel) void select(sel, { keepTab: true, followCode: false }); // summaries appear/disappear with AI
     void loadSessions();
+    void loadEdits().catch(() => {}); // Jev's reviews appear/disappear with AI
   });
   client.on('container.updated', ({ projectId, status }) => projectId === get().projectId && set({ container: status }));
   client.on('runtime.updated', ({ projectId }) => projectId === get().projectId && void loadRuntime());
@@ -273,7 +275,7 @@ export async function loadEdits() {
 
 export async function loadSessions() {
   const projectId = get().projectId;
-  if (!projectId || !get().ai?.active) return set({ sessions: [], sessionId: undefined, events: [] });
+  if (!projectId || !get().ai?.agents) return set({ sessions: [], sessionId: undefined, events: [] });
   const sessions = await client.call('agent.list', { projectId });
   set({ sessions });
   if (!get().sessionId && sessions[0]) await openSession(sessions[0].id);
@@ -397,7 +399,7 @@ export function showLeftView(v: LeftView) {
 export async function toggleAi() {
   const ai = get().ai;
   if (!ai || ai.locked) return;
-  if (!ai.configured || !ai.providers.length) return set({ showAiSetup: true });
+  if (!ai.configured || (!ai.providers.length && !ai.judge.configured)) return set({ showAiSetup: true });
   try {
     await client.call('ai.setEnabled', { enabled: !ai.enabled });
   } catch (e) {

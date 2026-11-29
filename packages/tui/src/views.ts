@@ -84,7 +84,11 @@ export const EDGE_WORD: Partial<Record<EdgeKind, string>> = {
 
 export function refRow(r: NodeRef, width: number): string {
   const kind = r.edgeKind ? `${EDGE_WORD[r.edgeKind] ?? r.edgeKind} ` : '';
-  return truncate(`${kind}${KIND_GLYPH[r.kind]} ${r.name}`, width);
+  // Jev's pick for an ambiguous call, or a plain guess between several candidates
+  const how = r.judged && r.confidence !== undefined ? ` · Jev ${Math.round(r.confidence * 100)}%` : r.judged ? ' · Jev' : r.confidence !== undefined && r.confidence < 0.8 ? ' · maybe' : '';
+  // candidates share a name: say where each one lives
+  const where = r.defFile ? `  ${r.defFile.split('/').pop()}` : '';
+  return truncate(`${kind}${KIND_GLYPH[r.kind]} ${r.name}${how}${where}`, width);
 }
 
 /** unique neighbours (several edges between the same pair collapse into one row) */

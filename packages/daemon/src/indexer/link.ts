@@ -10,6 +10,8 @@ const FILE_EXT_RE = /\.(js|mjs|ts|tsx|jsx|css|scss|png|jpe?g|gif|svg|ico|woff2?|
 
 const FAMILY: Record<string, string> = { typescript: 'js', tsx: 'js', javascript: 'js', c: 'c', cpp: 'c', java: 'jvm', kotlin: 'jvm', scala: 'jvm' };
 const family = (lang: string) => FAMILY[lang] ?? lang;
+/** families where a method is only called through this./self. */
+const BARE_NOT_METHOD = new Set(['js', 'python']);
 
 const COMMON_METHODS = new Set(
   'get set has add delete remove clear push pop shift unshift append extend insert keys values items entries map filter reduce forEach find findIndex some every includes indexOf join split slice splice concat sort reverse replace replaceAll trim strip lower upper startsWith endswith endsWith format encode decode then catch finally toString valueOf toJSON copy count parse stringify dumps loads log debug info warn error'.split(' '),
@@ -52,7 +54,66 @@ export interface LinkResult extends Graph {}
  * Turns per-file facts into one graph. Resolution is name-based and
  * import-aware: same file > imported files > unique global match.
  */
-export function link(all: FileFacts[], durationMs = 0): Graph {
+/** A call with several plausible targets: the static analysis can't tell which one runs. */
+export interface AmbiguousCall {
+  key: string;
+  /** the calling node */
+  from: string;
+  file: string;
+  line: number;
+  name: string;
+  receiver?: string;
+  args?: string;
+  /** candidate node ids, sorted */
+  candidates: string[];
+}
+
+/** One place a shared string is used: who uses it, how, and where. */
+export interface KeyUse {
+  node: string;
+  file: string;
+  line: number;
+  /** the call the string is passed to, e.g. notify / on / publish / subscribe */
+  callName?: string;
+}
+
+/**
+ * Two parts of the code that use the same key string (an event name, a queue,
+ * an RPC method, a cache key…) and have no static link between them: they may
+ * be connected at runtime in a way the analysis can't see.
+ */
+export interface LinkCandidate {
+  key: string;
+  value: string;
+  a: KeyUse;
+  b: KeyUse;
+}
+
+export interface LinkOptions {
+  /** a judge's probability per candidate for an ambiguous call (from a cache: linking never waits on the network) */
+  callHints?: (site: AmbiguousCall) => Record<string, number> | undefined;
+  /** filled with every ambiguous call site */
+  ambiguous?: AmbiguousCall[];
+  /** filled with pairs of nodes that share a key string but have no link */
+  linkCandidates?: LinkCandidate[];
+}
+
+/** Calls that send / announce vs. receive / handle: a pair across these is the likeliest hidden link. */
+const SEND_CALL = /^(emit|publish|send|notify|dispatch|enqueue|add|push|produce|put|post|fire|trigger|broadcast|call|invoke|request|set|write|signal|schedule)/i;
+const RECV_CALL = /^(on|once|subscribe|consume|listen|handle|process|register|addListener|addEventListener|get|read|watch|receive|define|route|command|task|job|worker)/i;
+/** strings that are words of the language or the platform, not keys */
+const NOT_KEY = new Set(
+  'utf8 utf-8 string number boolean object function undefined null true false error data id name type value default key text json html get post put delete patch head options content-type application/json text/plain text/html message info warn debug log index main test ok none all auto inherit ignore pipe close end change click input submit load ready open connect disconnect'.split(' '),
+);
+const KEY_RE = /^[A-Za-z_][\w.:\-/]{2,79}$/;
+
+/** Below this a candidate is dropped, if another candidate is likely enough. */
+const JUDGED_DROP = 0.15;
+/** a judge's probability for "none of the candidates" at which all of them are dropped */
+const JUDGED_NONE = 0.7;
+const JUDGED_WINNER = 0.6;
+
+export function link(all: FileFacts[], durationMs = 0, opts: LinkOptions = {}): Graph {
   const nodes = new Map<string, GraphNode>();
   const edges = new Map<string, GraphEdge>();
   const languages: Record<string, number> = {};
@@ -82,6 +143,7 @@ export function link(all: FileFacts[], durationMs = 0): Graph {
 
   // ---- structure: dirs, files, symbols
   const byName = new Map<string, { file: string; def: DefFact; fam: string; test: boolean }[]>();
+  const defsOf = new Map<string, Map<string, DefFact>>();
   const famOf = new Map(all.map((f) => [f.path, family(f.lang)]));
   const fileSet = new Set(all.map((f) => f.path));
   for (const f of all) {
@@ -101,6 +163,7 @@ export function link(all: FileFacts[], durationMs = 0): Graph {
       child = did;
       dir = path.posix.dirname(dir);
     }
+    defsOf.set(f.path, new Map(f.defs.map((d) => [d.key, d])));
     for (const d of f.defs) {
       const id = symId(f.path, d.key);
       const parent = d.parentKey && f.defs.some((x) => x.key === d.parentKey) ? symId(f.path, d.parentKey) : fid;
@@ -205,6 +268,29 @@ export function link(all: FileFacts[], durationMs = 0): Graph {
     importsOf.set(f.path, set);
   }
 
+  /** the class a definition is written in, following parents (a handler property inside a method inside a class) */
+  const classOf = (file: string, key: string): string => {
+    const defs = defsOf.get(file);
+    let d = defs?.get(key);
+    for (let i = 0; d && i < 20; i++) {
+      if (d.kind === 'class') return d.key;
+      d = d.parentKey ? defs!.get(d.parentKey) : undefined;
+    }
+    return key.split('.').slice(0, -1).join('.');
+  };
+
+  /** the calling definition and every definition around it, innermost first */
+  const scopeOf = (file: string, key: string): string[] => {
+    const defs = defsOf.get(file);
+    const out: string[] = [];
+    let d = defs?.get(key);
+    for (let i = 0; d && i < 20; i++) {
+      out.push(d.key);
+      d = d.parentKey ? defs!.get(d.parentKey) : undefined;
+    }
+    return out;
+  };
+
   // ---- call resolution
   const resolve = (fromFile: string, name: string, receiver: string | undefined, ownerKey: string | undefined, isNew?: boolean) => {
     const fam = famOf.get(fromFile);
@@ -216,10 +302,12 @@ export function link(all: FileFacts[], durationMs = 0): Graph {
       if (cls.length) cands = cls;
     }
     const pick = (list: typeof cands, conf: number) => list!.map((c) => ({ id: symId(c.file, c.def.key), conf }));
+    // a method of a literal (/re/.exec, 'x'.trim, [..].map) is a built-in
+    if (receiver && /^[/'"`[{]/.test(receiver.trim())) return [];
     const selfish = !!receiver && /^(this|self|@|static|super|cls)$/.test(receiver);
     // self.x() / this.x(): same class
     if (selfish && ownerKey) {
-      const cls = ownerKey.split('.').slice(0, -1).join('.');
+      const cls = classOf(fromFile, ownerKey);
       const same = cands.filter((c) => c.file === fromFile && c.def.parentKey === cls);
       if (same.length) return pick(same, 1);
     }
@@ -242,6 +330,23 @@ export function link(all: FileFacts[], durationMs = 0): Graph {
       else cands = cands.filter((c) => (c.def.parentKey ?? '').split('.').pop() === lastRecv || c.file === fromFile || imp?.has(c.file));
       if (!cands.length) return [];
     }
+    if (!receiver) {
+      // lexical scope: a helper defined in the calling function (or one around it) wins
+      if (ownerKey) {
+        // in JS/TS and Python a class body is not a scope: members need this./self.
+        const defs = defsOf.get(fromFile);
+        const scope = scopeOf(fromFile, ownerKey).filter((k) => !BARE_NOT_METHOD.has(fam ?? '') || defs?.get(k)?.kind !== 'class');
+        const inScope = cands
+          .filter((c) => c.file === fromFile && c.def.parentKey && scope.includes(c.def.parentKey))
+          .sort((a, b) => scope.indexOf(a.def.parentKey!) - scope.indexOf(b.def.parentKey!));
+        if (inScope.length) return pick(inScope.slice(0, 1), 1);
+      }
+      // in JS/TS and Python a method is only reached through this./self., never by a bare name
+      if (BARE_NOT_METHOD.has(fam ?? '')) cands = cands.filter((c) => c.def.kind !== 'method');
+      // nor is another function's local helper
+      cands = cands.filter((c) => !c.def.parentKey || defsOf.get(c.file)?.get(c.def.parentKey)?.kind === 'class');
+      if (!cands.length) return [];
+    }
     const local = cands.filter((c) => c.file === fromFile);
     if (local.length === 1) return pick(local, 1);
     const imported = importsOf.get(fromFile);
@@ -255,12 +360,89 @@ export function link(all: FileFacts[], durationMs = 0): Graph {
 
   const ownerNode = (f: FileFacts, owner?: string) => (owner ? symId(f.path, owner) : fileId(f.path));
 
+  const seenSites = new Set<string>();
   for (const f of all) {
     for (const c of f.calls) {
-      for (const r of resolve(f.path, c.name, c.receiver, c.owner, c.isNew)) {
-        const label = c.args && !/^\(\s*\)$/.test(c.args) ? c.args : undefined;
-        addEdge(ownerNode(f, c.owner), r.id, 'calls', { label, confidence: r.conf, file: f.path, line: c.line });
+      const from = ownerNode(f, c.owner);
+      let targets: { id: string; conf: number; judged?: boolean }[] = resolve(f.path, c.name, c.receiver, c.owner, c.isNew);
+      if (targets.length > 1) {
+        const site: AmbiguousCall = {
+          key: `${f.path}:${c.line}:${c.owner ?? ''}:${c.receiver ? `${c.receiver}.` : ''}${c.name}`,
+          from,
+          file: f.path,
+          line: c.line,
+          name: c.name,
+          receiver: c.receiver,
+          args: c.args,
+          candidates: targets.map((t) => t.id).sort(),
+        };
+        if (!seenSites.has(site.key)) {
+          seenSites.add(site.key);
+          opts.ambiguous?.push(site);
+        }
+        const probs = opts.callHints?.(site);
+        // Jev is sure it's none of them: the name matched, but the call goes elsewhere
+        if (probs && (probs.none ?? 0) >= JUDGED_NONE) targets = [];
+        else if (probs) {
+          const best = Math.max(...targets.map((t) => probs[t.id] ?? 0));
+          targets = targets.flatMap((t) => {
+            const p = probs[t.id];
+            if (p === undefined) return [t];
+            if (best >= JUDGED_WINNER && p < JUDGED_DROP) return [];
+            return [{ id: t.id, conf: Math.round(p * 100) / 100, judged: true }];
+          });
+        }
       }
+      for (const r of targets) {
+        const label = c.args && !/^\(\s*\)$/.test(c.args) ? c.args : undefined;
+        addEdge(from, r.id, 'calls', { label, confidence: r.conf, file: f.path, line: c.line, judged: r.judged || undefined });
+      }
+    }
+  }
+
+  // ---- hidden links: the same key string used in two places with no link between them
+  if (opts.linkCandidates) {
+    const uses = new Map<string, KeyUse[]>();
+    for (const f of all) {
+      if (isTestPath(f.path)) continue;
+      for (const st of f.keys ?? []) {
+        const v = st.value;
+        if (!KEY_RE.test(v) || v.startsWith('/') || NOT_KEY.has(v.toLowerCase()) || FILE_EXT_RE.test(v) || /^[A-Z0-9_]+$/.test(v) || /^\d/.test(v)) continue;
+        const list = uses.get(v) ?? uses.set(v, []).get(v)!;
+        if (list.length < 40) list.push({ node: ownerNode(f, st.owner), file: f.path, line: st.line, callName: st.callName });
+      }
+    }
+    const linked = (x: string, y: string) => edges.has(`calls:${x}->${y}`) || edges.has(`calls:${y}->${x}`) || edges.has(`annotated:${x}->${y}`) || edges.has(`annotated:${y}->${x}`);
+    const out: (LinkCandidate & { score: number })[] = [];
+    for (const [v, list] of uses) {
+      const owners = new Set(list.map((u) => u.node));
+      if (owners.size < 2 || owners.size > 30) continue; // used once, or everywhere (a generic word)
+      // widely used: only an announce/handle pair is worth asking about (an event many places notify)
+      const pubsubOnly = owners.size > 8;
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          if (a.file === b.file || a.node === b.node || !nodes.has(a.node) || !nodes.has(b.node)) continue;
+          if (!a.callName && !b.callName) continue;
+          // two listeners (or two senders) of the same thing are never linked to each other
+          if (a.callName === b.callName) continue;
+          if (linked(a.node, b.node)) continue;
+          const pubsub = (SEND_CALL.test(a.callName ?? '') && RECV_CALL.test(b.callName ?? '')) || (RECV_CALL.test(a.callName ?? '') && SEND_CALL.test(b.callName ?? ''));
+          if (pubsubOnly && !pubsub) continue;
+          const score = (pubsub ? 4 : 0) + (/[.:\-/]/.test(v) ? 1 : 0) - Math.min(owners.size, 8) / 4;
+          const [x, y] = a.node < b.node ? [a, b] : [b, a];
+          out.push({ key: `${x.node}|${y.node}|${v}`, value: v, a: x, b: y, score });
+        }
+      }
+    }
+    out.sort((p, q) => q.score - p.score || p.key.localeCompare(q.key));
+    const seen = new Set<string>();
+    for (const c of out) {
+      if (seen.has(c.key)) continue;
+      seen.add(c.key);
+      opts.linkCandidates.push({ key: c.key, value: c.value, a: c.a, b: c.b });
+      if (opts.linkCandidates.length >= 200) break;
     }
   }
 

@@ -49,6 +49,17 @@ export interface StringFact {
   compared?: boolean;
 }
 
+/** A short key-like string passed to a call: an event, queue, channel, method or cache name. */
+export interface KeyFact {
+  owner?: string;
+  value: string;
+  line: number;
+  callName: string;
+}
+
+/** looks like a name used as a key (order.created, user:signup, send-email), not prose or a path */
+const KEYLIKE_RE = /^[A-Za-z_][\w.:\-]{2,63}$/;
+
 export interface EnvFact {
   owner?: string;
   name: string;
@@ -64,6 +75,8 @@ export interface FileFacts {
   calls: CallFact[];
   imports: ImportFact[];
   strings: StringFact[];
+  /** key-like strings passed to calls (for hidden-link suggestions) */
+  keys?: KeyFact[];
   envs: EnvFact[];
 }
 
@@ -308,6 +321,7 @@ export async function extractFile(relPath: string, source: string, hash: string)
     calls: [],
     imports: [],
     strings: [],
+    keys: [],
     envs: [],
   };
   const keys = new Map<string, DefFact>();
@@ -332,9 +346,19 @@ export async function extractFile(relPath: string, source: string, hash: string)
     return def;
   };
 
+  /** a key-like string that is a direct argument of a call */
+  const recordKey = (n: TSNode, owner: string | undefined, value: string) => {
+    if (!KEYLIKE_RE.test(value) || facts.keys!.length >= 400) return;
+    const args = n.parent;
+    const call = args?.parent;
+    if (!args || !call || !/arguments|argument_list/.test(args.type) || !callSet.has(call.type)) return;
+    const c = calleeOf(call);
+    if (c?.name) facts.keys!.push({ owner, value, line: n.startPosition.row + 1, callName: c.name });
+  };
+
   const recordString = (n: TSNode, owner: string | undefined, ctx: Partial<StringFact>) => {
     const value = cleanString(n.text);
-    if (!isInteresting(value)) return;
+    if (!isInteresting(value)) return recordKey(n, owner, value);
     // docstrings / bare string statements
     if (n.parent?.type === 'expression_statement' && n.parent.namedChildCount === 1) return;
     const par = n.parent;
@@ -468,18 +492,25 @@ export async function extractFile(relPath: string, source: string, hash: string)
       if (value?.type === 'expression_list') value = value.namedChild(0);
       if (value && lambdaSet.has(value.type)) {
         const nameNode = field(n, 'name', 'left', 'key', 'pattern');
-        const name = nameNode ? lastSegment(nameNode.text).name : undefined;
+        // an object literal's property ({ 'agent.start': async () => … }, emit: (e) => …) is not a member of the
+        // surrounding class: it nests under the definition it is written in, and a quoted key keeps its full text
+        const prop = t === 'pair';
+        const quoted = prop && !!nameNode && isStringType(nameNode.type);
+        const name = !nameNode ? undefined : quoted ? cleanString(nameNode.text) : lastSegment(nameNode.text).name;
+        // this.f = … / self.f = … and class fields are members; a const inside a function body is a local helper
+        const member = !prop && (t.includes('field') || /^(this|self)\./.test(nameNode?.text ?? '') || owner === classKey);
+        const parentKey = member ? classKey : owner;
         if (name) {
           const def = addDef(
             {
               name,
-              kind: classKey ? 'method' : 'function',
-              parentKey: classKey,
+              kind: classKey && member ? 'method' : 'function',
+              parentKey,
               startLine: n.startPosition.row + 1,
               endLine: n.endPosition.row + 1,
               signature: signatureOf(value),
             },
-            classKey ? `${classKey}.${name}` : name,
+            parentKey ? `${parentKey}.${name}` : name,
           );
           for (const c of namedChildren(value)) visit(c, def.key, classKey);
           return;

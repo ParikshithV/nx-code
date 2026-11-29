@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PROVIDER_LABEL } from '@flocode/protocol';
+import { providerLabel } from '@flocode/protocol';
 import { Icon } from '../icons';
 import { Logo } from '../Logo';
 import { client, navBack, navForward, openPalette, setError, switchProject, toggleAi, useStore } from '../store';
@@ -82,12 +82,13 @@ function AiSwitch() {
   const ai = useStore((s) => s.ai)!;
   const [busy, setBusy] = useState(false);
   const unavailable = ai.providers.filter((p) => !p.available);
-  const unset = !ai.configured || !ai.providers.length;
+  const unset = !ai.configured || (!ai.providers.length && !ai.judge.configured);
+  const parts = [...ai.providers.map((p) => providerLabel(p.id, ai) + (p.available ? '' : ' (unavailable)')), ...(ai.judge.configured ? ['Jev'] : [])];
   const title = ai.locked
     ? `AI is locked off for this daemon (${ai.locked === 'flag' ? '--no-ai' : 'FLOCODE_AI=off'})`
     : unset
       ? 'AI is not set up. flocode works fully without it. Click to set it up.'
-      : `${ai.active ? 'AI on' : 'AI off'} · ${ai.providers.map((p) => PROVIDER_LABEL[p.id] + (p.available ? '' : ' (unavailable)')).join(', ')} · click to turn ${ai.active ? 'off' : 'on'}`;
+      : `${ai.active ? 'AI on' : 'AI off'} · ${parts.join(', ')} · click to turn ${ai.active ? 'off' : 'on'}`;
   return (
     <span className="topbar-end">
       <button

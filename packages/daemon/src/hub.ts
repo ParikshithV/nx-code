@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { WebSocket } from 'ws';
-import type { Methods, MethodName, Notifications, NotificationName, ProjectInfo, ProjectSettings, ProviderId } from '@flocode/protocol';
+import type { Methods, MethodName, Notifications, NotificationName, ProjectInfo, ProjectSettings } from '@flocode/protocol';
 import { RpcError } from '@flocode/protocol';
 import type { Provider } from './agent/provider.js';
 import { SessionManager } from './agent/sessions.js';
@@ -37,12 +37,12 @@ export class Hub {
 
   constructor(opts: { noAi?: boolean } = {}) {
     this.ai = new AiManager(opts);
-    let wasActive = this.ai.active;
+    let was = { active: this.ai.active, judge: this.ai.judgeActive };
     this.ai.onChange = (s) => {
-      if (!s.active) this.sessions.interruptAll();
-      // agent-written links show only while AI is on: re-link the projects that have any
-      if (s.active !== wasActive) for (const p of this.projects.values()) if (p.store.annotations().some((a) => a.source === 'agent')) void p.indexer.rebuild();
-      wasActive = s.active;
+      if (!s.agents) this.sessions.interruptAll();
+      // agent-written links and Jev-judged calls show only while AI is on: re-link (no re-parse)
+      if (s.active !== was.active || s.judge.active !== was.judge) for (const p of this.projects.values()) p.judgeSwitched();
+      was = { active: s.active, judge: s.judge.active };
       this.notify('ai.updated', s);
     };
     for (const entry of readRegistry().projects) {
@@ -73,7 +73,7 @@ export class Hub {
   }
 
   /** A ready AI provider; throws if AI is off or the provider is not set up. */
-  provider(id?: ProviderId): Promise<Provider> {
+  provider(id?: string): Promise<Provider> {
     return this.ai.provider(id);
   }
 
@@ -103,8 +103,10 @@ export class Hub {
     entry.settings = { ...entry.settings, ...settings, container: { ...entry.settings?.container, ...settings.container } };
     writeRegistry(reg);
     const before = p.info.settings.ignore.join('\n');
+    const judgeBefore = p.judgeOn;
     p.info = { ...p.info, settings: resolveSettings(p.root, entry.settings) };
     if (p.info.settings.ignore.join('\n') !== before) void p.indexer.rebuild();
+    else if (p.judgeOn !== judgeBefore) p.judgeSwitched();
     const info = p.describe();
     this.notify('project.updated', info);
     return info;
@@ -161,6 +163,25 @@ export class Hub {
         return { ok: false, message: (e as Error).message };
       }
     },
+    'ai.testJudge': async () => {
+      try {
+        const j = await this.ai.judge();
+        return { ok: true, message: await j.test({ signal: AbortSignal.timeout(30_000) }) };
+      } catch (e) {
+        return { ok: false, message: (e as Error).message };
+      }
+    },
+    'judge.calls': ({ projectId }) => {
+      const p = this.project(projectId);
+      if (!p.judgeOn) throw new RpcError(412, 'Jev is not on for this project.');
+      return p.judgedCalls();
+    },
+    'judge.roles': ({ projectId }) => this.project(projectId).rolesMap(),
+    'judge.suggestions': ({ projectId }) => this.project(projectId).suggestions(),
+    'judge.dismiss': ({ projectId, key }) => {
+      this.project(projectId).dismissSuggestion(key);
+      return { ok: true as const };
+    },
 
     'projects.list': () => [...this.projects.values()].map((p) => p.describe()),
     'projects.add': ({ root, name }) => this.addProject(root, name),
@@ -176,6 +197,7 @@ export class Hub {
     },
     'graph.get': ({ projectId }) => this.project(projectId).index.graph,
     'graph.search': ({ projectId, query, limit }) => this.project(projectId).index.search(query, limit),
+    'graph.smartSearch': ({ projectId, query, limit }) => this.project(projectId).smartSearch(query, limit),
     'node.inspect': ({ projectId, nodeId }) => this.project(projectId).inspect(nodeId),
     'node.summarize': ({ projectId, nodeId, provider, force }) => {
       this.ai.requireActive();
@@ -226,7 +248,14 @@ export class Hub {
       return { ok: true };
     },
 
-    'edits.list': ({ projectId, status }) => this.project(projectId).store.listEdits().filter((e) => !status || e.status === status),
+    'edits.list': ({ projectId, status }) => {
+      const p = this.project(projectId);
+      return p.store
+        .listEdits()
+        .filter((e) => !status || e.status === status)
+        .map((e) => p.present(e));
+    },
+    'edits.review': ({ editId }) => this.projectForEdit(editId).review(editId, { wait: true }),
     'edits.approve': ({ editId }) => this.projectForEdit(editId).approveEdit(editId),
     'edits.reject': ({ editId }) => this.projectForEdit(editId).rejectEdit(editId),
 

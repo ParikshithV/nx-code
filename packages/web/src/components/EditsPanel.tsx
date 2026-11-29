@@ -56,6 +56,7 @@ function EditCard({ edit }: { edit: EditProposal }) {
         <span className={`status ${edit.status}`}>{edit.kind === 'create' ? 'new file · ' : ''}{edit.status}</span>
       </div>
       <div className="reason">{edit.reason}</div>
+      <Review edit={edit} />
       {edit.error ? <div className="err small">{edit.error}</div> : null}
       <pre className="diff">
         {lines.map((l, i) => (
@@ -74,6 +75,45 @@ function EditCard({ edit }: { edit: EditProposal }) {
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Jev's quick review of the diff: what to look at first. It informs; it never blocks or applies anything. */
+function Review({ edit }: { edit: EditProposal }) {
+  const judge = useStore((s) => !!s.ai?.judge.active && s.projects.find((p) => p.id === s.projectId)?.settings.judge !== false);
+  const [busy, setBusy] = useState(false);
+  const r = edit.review;
+  if (!r) {
+    if (!judge) return null;
+    return (
+      <div className="review muted">
+        <button
+          className="ghost xs"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            client
+              .call('edits.review', { editId: edit.id })
+              .catch(setError)
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? 'Asking Jev…' : 'Check with Jev'}
+        </button>
+      </div>
+    );
+  }
+  if (r.error) return <div className="review muted small" title={r.error}>Jev could not check this change</div>;
+  const flags = r.checks.filter((c) => c.p >= 0.5).sort((a, b) => b.p - a.p);
+  if (!flags.length) return <div className="review ok small" title={`${r.model}: none of the checks fired`}>Jev: nothing stood out</div>;
+  return (
+    <div className="review" title={`${r.model}: checks are hints for your review, not verdicts`}>
+      {flags.map((f) => (
+        <span key={f.id} className="flag">
+          {f.label} <b>{Math.round(f.p * 100)}%</b>
+        </span>
+      ))}
     </div>
   );
 }

@@ -408,8 +408,14 @@ button.icon:hover:not(:disabled) { color: var(--fg); background: none; }
 .choice.on { border-color: var(--accent); background: var(--accent-bg); }
 .choice input { margin-top: 3px; }
 .choice .nm { font-weight: 600; }
-fieldset.openai { border: 1px solid var(--line2); border-radius: 9px; padding: 10px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
-fieldset.openai legend { color: var(--fg2); font-size: 12px; padding: 0 4px; }
+fieldset.endpoint { border: 1px solid var(--line2); border-radius: 9px; padding: 10px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+fieldset.endpoint legend { color: var(--fg2); font-size: 12px; padding: 0 4px; display: flex; align-items: center; gap: 8px; }
+.modal.ai-setup { max-height: calc(100dvh - 40px); overflow-y: auto; }
+.modal .flush { margin: -4px 0 0; }
+.check-row { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; color: var(--fg2); }
+.check-row input { margin-top: 2px; }
+.key-row { display: flex; gap: 6px; align-items: center; }
+.key-row input { flex: 1; min-width: 0; }
 .radios { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .radios label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .test-row { display: flex; align-items: center; gap: 10px; }
@@ -540,3 +546,32 @@ button.sb-item:hover:not(:disabled) { background: var(--bg3); color: var(--fg); 
   .view-pop { width: min(260px, 80vw); }
   .modal .field { grid-template-columns: 1fr; gap: 4px; }
 }
+.jev-row { display: flex; flex-direction: column; gap: 3px; margin: 6px 0 10px; font-size: 12px; }
+.effect.doubt { border-style: dashed; color: var(--muted); }
+.watch.doubt { color: var(--muted); }
+.doubt-note { font-size: 11px; color: var(--muted); }
+.ai-head .checked { font-size: 10px; color: var(--ok, #6ee7a0); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; opacity: 0.8; }
+.ref-row .how { font-size: 10px; color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; flex: none; }
+.ref-row .how.jev { color: var(--accent); border-color: var(--accent); }
+.review { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 6px; font-size: 11px; }
+.review .flag { color: var(--warn, #f5b74e); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; }
+.review .flag b { font-weight: 600; }
+.ep-line { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line2); border-radius: 9px; min-width: 0; }
+.ep-line .nm { font-weight: 600; flex: none; }
+.ep-line .ep-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; }
+@media (max-width: 760px) { .ep-line { flex-wrap: wrap; row-gap: 2px; } .ep-line .nm { flex: 1; } .ep-line .ep-meta { order: 3; flex-basis: 100%; white-space: normal; } }
+
+/* ---- Jev: roles, suggested links, ranked search */
+.kind-chip.role { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.pal-item .how { font-size: 10px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px; padding: 0 4px; flex: none; margin-left: 6px; }
+.sugg { display: flex; align-items: center; gap: 6px; padding: 4px 0; font-size: 12px; min-width: 0; flex-wrap: wrap; }
+.sugg .nm { cursor: pointer; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
+.sugg .nm:hover { text-decoration: underline; }
+.sugg .via { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 30%; }
+.sugg .how { font-size: 10px; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px; padding: 0 4px; flex: none; }
+.sugg .grow { flex: 1; }
+.sugg button.mini { font-size: 11px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--line2); background: transparent; color: var(--fg); cursor: pointer; }
+.sugg button.mini:hover { border-color: var(--accent); color: var(--accent); }
+.sugg button.mini.ghost { color: var(--muted); }
+.sugg-list { margin-top: 6px; }
+.sugg-list summary { cursor: pointer; font-size: 12px; color: var(--accent); }

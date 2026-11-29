@@ -36,10 +36,29 @@ const val = (v?: AnyValue) => v?.stringValue ?? (v?.intValue !== undefined ? Num
  * by table (db.sql.table / statement), or by span name, and aggregates counts,
  * latency and sample attributes per node and per parent→child edge.
  */
+/** A span that matches several functions by name: what a judge needs to pick one. */
+export interface AmbiguousSpan {
+  /** stable for spans of the same kind (name + code attributes), so one answer covers them all */
+  sig: string;
+  name: string;
+  attributes: Record<string, unknown>;
+  candidates: string[];
+}
+
+/** Picks the node for an ambiguous span: `hint` answers from memory, `ask` queues the question. */
+export interface SpanResolver {
+  hint(sig: string): string | null | undefined;
+  ask(span: AmbiguousSpan): void;
+}
+
 export class RuntimeOverlay {
   nodes: Record<string, RuntimeNodeStats & { durations?: number[] }> = {};
   edges = new Map<string, RuntimeEdgeStats>();
   private flushTimer?: NodeJS.Timeout;
+  /** set while Jev is on: resolves spans that match several functions */
+  resolver?: SpanResolver;
+  /** spans waiting for an answer, replayed once it arrives (bounded) */
+  private pending = new Map<string, Span[]>();
 
   constructor(private store: Store) {
     const r = store.loadRuntime();
@@ -108,6 +127,32 @@ export class RuntimeOverlay {
     return bySpan.size;
   }
 
+  /** An ambiguous span kind was resolved: count the spans that were waiting for it. */
+  replay(sig: string, gi: GraphIndex | undefined): number {
+    const spans = this.pending.get(sig);
+    this.pending.delete(sig);
+    if (!spans?.length || !gi) return 0;
+    return this.ingest({ resourceSpans: [{ scopeSpans: [{ spans }] }] }, gi);
+  }
+
+  /** several candidates: ask the resolver (if any), keep the span until it answers */
+  private ambiguous(s: Span, a: Record<string, unknown>, cands: { id: string }[]): string | undefined {
+    if (!this.resolver || cands.length < 2 || cands.length > 12) return undefined;
+    const ids = cands.map((c) => c.id).sort();
+    const attrs: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(a)) if (/^(code\.|http\.|url\.|rpc\.|messaging\.|db\.(system|operation|name)|service\.)/.test(k)) attrs[k] = typeof v === 'string' ? v.slice(0, 200) : v;
+    const sig = JSON.stringify([s.name ?? '', attrs['code.function.name'] ?? attrs['code.function'] ?? '', attrs['code.file.path'] ?? attrs['code.filepath'] ?? '', attrs['code.namespace'] ?? '', ids]);
+    const h = this.resolver.hint(sig);
+    if (h) return h;
+    if (h === null) return undefined; // asked before: no confident answer
+    const q = this.pending.get(sig) ?? (this.pending.size < 200 ? this.pending.set(sig, []).get(sig)! : undefined);
+    if (q) {
+      if (q.length < 100) q.push(s);
+      if (q.length === 1) this.resolver.ask({ sig, name: s.name ?? '', attributes: attrs, candidates: ids });
+    }
+    return undefined;
+  }
+
   private match(s: Span, gi: GraphIndex): string | undefined {
     const a: Record<string, unknown> = {};
     for (const kv of s.attributes ?? []) a[kv.key] = val(kv.value);
@@ -118,6 +163,8 @@ export class RuntimeOverlay {
       const cands = gi.graph.nodes.filter((n) => (n.kind === 'function' || n.kind === 'method') && (n.name === short || n.name.endsWith('.' + short)));
       const byFile = file ? cands.find((n) => n.file && String(file).endsWith(n.file)) : undefined;
       if (byFile || cands.length === 1) return (byFile ?? cands[0]).id;
+      // several functions with this name: the judge decides (or the span waits for it)
+      if (cands.length > 1 && this.resolver) return this.ambiguous(s, a, cands);
     }
     const route = (a['http.route'] ?? a['url.path'] ?? a['http.target']) as string | undefined;
     if (route) {
@@ -136,6 +183,6 @@ export class RuntimeOverlay {
       if (gi.byId.has(id)) return id;
     }
     const cands = gi.graph.nodes.filter((n) => (n.kind === 'function' || n.kind === 'method') && (n.name === name || n.name.endsWith('.' + name)));
-    return cands.length === 1 ? cands[0].id : undefined;
+    return cands.length === 1 ? cands[0].id : this.ambiguous(s, a, cands);
   }
 }

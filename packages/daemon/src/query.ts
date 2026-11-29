@@ -32,6 +32,9 @@ export class GraphIndex {
       line: e?.line ?? n?.startLine,
       edgeKind: e?.kind,
       label: e?.label,
+      confidence: e?.confidence !== undefined && e.confidence < 1 ? e.confidence : undefined,
+      judged: e?.judged,
+      defFile: e && ((e.confidence ?? 1) < 1 || e.judged) ? n?.file : undefined,
     };
   }
 

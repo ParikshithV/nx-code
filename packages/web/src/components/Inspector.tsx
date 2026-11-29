@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import CodeMirror, { EditorView } from '@uiw/react-codemirror';
 import { lineNumbers } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
-import { PROVIDER_LABEL, parseExplanation, truncate, type EdgeKind, type Explanation, type GraphNode, type NodeRef, type ProviderId } from '@flocode/protocol';
+import { parseExplanation, providerLabel, ROLES, truncate, type EdgeKind, type Explanation, type GraphNode, type LinkSuggestion, type NodeRef } from '@flocode/protocol';
 import { EDGE_COLOR, KIND_COLOR, KIND_LABEL } from '../graphView';
 import { Icon } from '../icons';
 import { addToAgentContext, client, openCode, select, setError, showOnMap, traceFlow, useStore } from '../store';
@@ -12,7 +12,9 @@ export function Inspector() {
   const detail = useStore((s) => s.detail);
   const selectedId = useStore((s) => s.selectedId);
   const projectId = useStore((s) => s.projectId);
-  const aiOn = useStore((s) => !!s.ai?.active);
+  const ai = useStore((s) => s.ai);
+  const aiOn = !!ai?.active;
+  const agentsOn = !!ai?.agents;
   const centerView = useStore((s) => s.centerView);
   const [linking, setLinking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,6 +68,11 @@ export function Inspector() {
             <div className="meta">
               <span className="kind-chip">{KIND_LABEL[n.kind]}</span>
               {n.test ? <span className="kind-chip">test</span> : null}
+              {detail.role ? (
+                <span className="kind-chip role" title={`What this is for, judged by Jev (${Math.round(detail.role.p * 100)}% sure): ${ROLES[detail.role.id].hint}`}>
+                  {ROLES[detail.role.id].label}
+                </span>
+              ) : null}
               {n.kind === 'route'
                 ? ((n.meta?.methods as string[] | undefined) ?? []).map((m) => (
                     <b key={m} className={`verb v-${m.toLowerCase()}`}>{m}</b>
@@ -123,21 +130,32 @@ export function Inspector() {
           </div>
         ) : null}
 
-        {aiOn ? (
+        {aiOn && (agentsOn || detail.summary) ? (
           <div className="ai-card">
             <div className="ai-head">
               <Icon name="spark" size={13} />
               <span>AI explanation</span>
-              {detail.summary?.stale ? <span className="stale" title="The code changed since this was written: refresh for an up-to-date one">stale</span> : null}
+              {detail.summary?.stale ? (
+                <span className="stale" title={ai?.judge.active ? 'The code changed since this was written. Update asks Jev first whether it still holds, so a new one is only written when needed.' : 'The code changed since this was written: update for an up-to-date one'}>
+                  stale
+                </span>
+              ) : detail.summary?.check?.revalidatedAt ? (
+                <span className="checked" title="The code changed, and Jev judged that this explanation still describes it">still current</span>
+              ) : null}
               <span className="spacer" />
-              {detail.summary ? (
-                <button className="ghost xs" disabled={busy} onClick={() => void summarize(true)} title={`by ${PROVIDER_LABEL[detail.summary.provider as ProviderId] ?? detail.summary.provider} · refresh`}>
-                  {busy ? '…' : 'refresh'}
+              {detail.summary && agentsOn ? (
+                <button
+                  className="ghost xs"
+                  disabled={busy}
+                  onClick={() => void summarize(!detail.summary?.stale)}
+                  title={`by ${providerLabel(detail.summary.provider, ai)} · ${detail.summary.stale ? 'update' : 'write a new one'}`}
+                >
+                  {busy ? '…' : detail.summary.stale ? 'update' : 'refresh'}
                 </button>
               ) : null}
             </div>
             {detail.summary ? (
-              <ExplanationView text={detail.summary.text} refs={[...callees, ...detail.children]} />
+              <ExplanationView text={detail.summary.text} refs={[...callees, ...detail.children]} unsupported={detail.summary.check?.unsupported} />
             ) : (
               <button className="ghost" disabled={busy} onClick={() => void summarize()}>
                 {busy ? 'Reading the code…' : 'Explain this'}
@@ -156,6 +174,7 @@ export function Inspector() {
 
         <Refs title="Incoming" icon="arrowIn" refs={callers} dir="in" />
         <Refs title="Outgoing" icon="arrowOut" refs={callees} dir="out" />
+        {detail.suggestions?.length ? <Suggestions node={n} list={detail.suggestions} /> : null}
 
         {isSymbol && detail.source ? <SourcePreview node={n} source={detail.source} /> : null}
 
@@ -182,8 +201,10 @@ export function Inspector() {
 }
 
 /** The AI explanation: gist, pseudocode (or the main parts), data in/out, effects, cautions. */
-function ExplanationView({ text, refs }: { text: string; refs: NodeRef[] }) {
+function ExplanationView({ text, refs, unsupported = [] }: { text: string; refs: NodeRef[]; unsupported?: string[] }) {
   const e = useMemo(() => parseExplanation(text), [text]);
+  const doubt = new Set(unsupported);
+  const doubtTitle = 'Jev did not find this in the code: check before relying on it';
   if (!e) return <p className="ai-plain">{text}</p>; // written before explanations were structured
   return (
     <div className="explain">
@@ -208,16 +229,20 @@ function ExplanationView({ text, refs }: { text: string; refs: NodeRef[] }) {
       {e.effects.length ? (
         <div className="effects">
           {e.effects.map((x) => (
-            <span key={x} className="effect">{x}</span>
+            <span key={x} className={`effect${doubt.has(x) ? ' doubt' : ''}`} title={doubt.has(x) ? doubtTitle : undefined}>
+              {doubt.has(x) ? '? ' : ''}
+              {x}
+            </span>
           ))}
         </div>
       ) : null}
       {e.watch.map((w) => (
-        <div key={w} className="watch">
-          <span>!</span>
+        <div key={w} className={`watch${doubt.has(w) ? ' doubt' : ''}`} title={doubt.has(w) ? doubtTitle : undefined}>
+          <span>{doubt.has(w) ? '?' : '!'}</span>
           {w}
         </div>
       ))}
+      {doubt.size ? <div className="doubt-note">? = Jev could not find this in the code</div> : null}
     </div>
   );
 }
@@ -301,6 +326,8 @@ const EDGE_WORD: Partial<Record<EdgeKind, string>> = { calls: 'call', http: 'HTT
 
 function Refs({ title, icon, refs, dir, limit = 8 }: { title: string; icon: string; refs: (NodeRef & { times?: number })[]; dir: 'in' | 'out' | 'none'; limit?: number }) {
   const [all, setAll] = useState(false);
+  // a guessed or Jev-picked link: show where the candidate lives, so candidates with one name can be told apart
+  const loc = (r: NodeRef) => r.defFile ?? r.file;
   if (!refs.length && dir === 'none') return null;
   const shown = all ? refs : refs.slice(0, limit);
   return (
@@ -324,7 +351,16 @@ function Refs({ title, icon, refs, dir, limit = 8 }: { title: string; icon: stri
             <span className="nm">{r.name}</span>
             {r.label ? <span className="data">{truncate(r.label, 36)}</span> : <span className="spacer" />}
             {r.times && r.times > 1 ? <span className="times">×{r.times}</span> : null}
-            {r.file && r.kind !== 'file' ? <span className="loc">{r.file.split('/').pop()}</span> : null}
+            {r.judged ? (
+              <span className="how jev" title={`An ambiguous call: Jev picked this target${r.confidence !== undefined ? ` (${Math.round(r.confidence * 100)}% likely)` : ''}`}>
+                Jev{r.confidence !== undefined ? ` ${Math.round(r.confidence * 100)}%` : ''}
+              </span>
+            ) : r.confidence !== undefined && r.confidence < 0.8 ? (
+              <span className="how" title="A guess: several definitions share this name">
+                maybe
+              </span>
+            ) : null}
+            {loc(r) && r.kind !== 'file' ? <span className="loc">{loc(r)!.split('/').pop()}</span> : null}
             {r.edgeKind === 'annotated' && dir !== 'none' ? (
               <span
                 className="unlink"
@@ -387,6 +423,51 @@ function SourcePreview({ node, source }: { node: GraphNode; source: string }) {
 }
 
 /** Manual link: a person records an edge the static analysis can't see. Pure graph data, no AI. */
+/** Runtime links Jev thinks exist (a shared event, queue or method name): accept records them as links, dismiss hides them. */
+function Suggestions({ node, list }: { node: GraphNode; list: LinkSuggestion[] }) {
+  const projectId = useStore((s) => s.projectId)!;
+  const drop = (key: string) =>
+    useStore.setState((st) => (st.detail?.node.id === node.id ? { detail: { ...st.detail, suggestions: st.detail.suggestions?.filter((x) => x.key !== key) } } : {}));
+  const accept = async (x: LinkSuggestion) => {
+    try {
+      await client.call('graph.annotate', { projectId, from: x.from, to: x.to, label: `"${x.value}"` });
+      drop(x.key);
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const dismiss = async (x: LinkSuggestion) => {
+    try {
+      await client.call('judge.dismiss', { projectId, key: x.key });
+      drop(x.key);
+    } catch (e) {
+      setError(e);
+    }
+  };
+  return (
+    <div className="isec suggestions">
+      <div className="isec-title" title="Places that share a string with this code but have no link the analysis can see. Jev thinks they are connected at runtime.">
+        <Icon name="link" size={13} /> Possible runtime links <span className="count">{list.length}</span>
+      </div>
+      {list.map((x) => {
+        const out = x.from === node.id;
+        const other = out ? x.to : x.from;
+        return (
+          <div key={x.key} className="sugg">
+            <Icon name={out ? 'arrowOut' : 'arrowIn'} size={12} />
+            <a className="nm" onClick={() => void select(other)} title={other}>{out ? x.toName : x.fromName}</a>
+            <code className="via" title="the shared string">{x.value}</code>
+            <span className="how" title="How likely Jev thinks this link is real">Jev {Math.round(x.p * 100)}%</span>
+            <span className="grow" />
+            <button className="mini" onClick={() => void accept(x)} title="Record this as a link on the map">Add link</button>
+            <button className="mini ghost" onClick={() => void dismiss(x)} title="Not a real link: don't suggest it again">Dismiss</button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function LinkForm({ from, onDone }: { from: GraphNode; onDone(): void }) {
   const projectId = useStore((s) => s.projectId)!;
   const [q, setQ] = useState('');

@@ -88,6 +88,60 @@ test('call resolution avoids built-in and cross-language false links', async () 
   assert.ok(!edge(g, 'calls', 'sym:other.py#g', 'sym:ans.py#Answer.get'), 'dict.get is not Answer.get');
 });
 
+test('handler maps, local helpers and literals do not create false call targets', async () => {
+  const g = link(
+    await facts({
+      'hub.ts': [
+        'export class Hub {',
+        '  handlers = {',
+        "    'agent.start': async () => this.sessions.start(),",
+        "    'graph.search': (q) => this.index.search(q),",
+        '  };',
+        '  boot(p) { p.start(); this.emit(1); }',
+        '  emit(x) { return x }',
+        '  run(fn) { return fn({ emit: (e) => this.emit(e) }) }',
+        '}',
+      ].join('\n'),
+      'ui.ts': [
+        'export function A() {',
+        '  const push = (t) => t;',
+        "  push('a');",
+        '}',
+        'export function B() {',
+        '  const push = (t) => t + 1;',
+        "  push('b');",
+        '}',
+      ].join('\n'),
+      'box.ts': [
+        'function exec(cmd) { return cmd }',
+        'export class Box {',
+        '  exec(c) { return exec(c) }',
+        '  status() { exec("ps"); const m = /x/.exec("x"); return this.exec("y") }',
+        '}',
+      ].join('\n'),
+    }),
+  );
+  const nodes = new Map(g.nodes.map((n) => [n.id, n]));
+  // a quoted handler key keeps its full name and is not a method called `start` / `search`
+  assert.equal(nodes.get('sym:hub.ts#Hub.agent.start')?.name, 'agent.start');
+  assert.ok(!nodes.has('sym:hub.ts#Hub.start') && !nodes.has('sym:hub.ts#Hub.search'));
+  assert.ok(!g.edges.some((e) => e.kind === 'calls' && e.from === 'sym:hub.ts#Hub.boot' && e.to.includes('agent.start')), 'p.start() is not the agent.start handler');
+  // an object property inside a method is not a second method named emit
+  assert.equal(nodes.get('sym:hub.ts#Hub.run.emit')?.kind, 'function');
+  assert.ok(edge(g, 'calls', 'sym:hub.ts#Hub.boot', 'sym:hub.ts#Hub.emit'));
+  assert.ok(!edge(g, 'calls', 'sym:hub.ts#Hub.boot', 'sym:hub.ts#Hub.run.emit'));
+  // each function calls its own local helper
+  assert.ok(edge(g, 'calls', 'sym:ui.ts#A', 'sym:ui.ts#A.push') && !edge(g, 'calls', 'sym:ui.ts#A', 'sym:ui.ts#B.push'));
+  assert.ok(edge(g, 'calls', 'sym:ui.ts#B', 'sym:ui.ts#B.push') && !edge(g, 'calls', 'sym:ui.ts#B', 'sym:ui.ts#A.push'));
+  // a bare call in TS never reaches a method; this.exec does; a regex's exec is a built-in
+  assert.ok(edge(g, 'calls', 'sym:box.ts#Box.exec', 'sym:box.ts#exec'));
+  assert.ok(edge(g, 'calls', 'sym:box.ts#Box.status', 'sym:box.ts#exec'));
+  assert.ok(edge(g, 'calls', 'sym:box.ts#Box.status', 'sym:box.ts#Box.exec'), 'this.exec');
+  const fromStatus = g.edges.filter((e) => e.kind === 'calls' && e.from === 'sym:box.ts#Box.status' && e.to === 'sym:box.ts#Box.exec');
+  assert.equal(fromStatus.length, 1, 'the regex exec adds no second edge');
+  assert.ok(!g.edges.some((e) => e.kind === 'calls' && (e.confidence ?? 1) < 1 && e.from.startsWith('sym:box.ts')), 'nothing left ambiguous');
+});
+
 test('single-file components: only <script> is parsed, lines preserved', async () => {
   const [f] = await facts({ 'C.vue': '<template>\n  <div/>\n</template>\n<script setup lang="ts">\nconst go = () => fetch("/api/vue")\n</script>\n' });
   assert.equal(f.defs[0].key, 'go');

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BOUNDARY_KINDS, explanationLines, formatFlow, refLabel, truncate, type NodeRef } from '@flocode/protocol';
+import { BOUNDARY_KINDS, explanationLines, formatFlow, refLabel, ROLES, truncate, type GraphNode, type NodeRef } from '@flocode/protocol';
 import type { Hub } from '../hub.js';
 import type { Project } from '../project.js';
 
@@ -96,11 +96,13 @@ export const FLOCODE_TOOLS: NxTool[] = [
   },
   {
     name: 'graph_search',
-    description: 'Find nodes (functions, classes, files, routes, tables, env vars) by name or path. Returns node ids for the other tools.',
-    shape: { query: z.string().describe('name, partial name, or path fragment'), limit: num(1, 100).optional() },
-    run({ project }, a) {
-      const hits = project.index.search(String(a.query), (a.limit as number) ?? 25);
-      return hits.length ? hits.map((n) => `${refLabel(n)}  {${n.id}}${n.signature ? `  ${truncate(n.signature, 80)}` : ''}`).join('\n') : 'No matches.';
+    description: 'Find nodes (functions, classes, files, routes, tables, env vars) by name or path, or by a short description ("where sessions are saved"). Returns node ids for the other tools.',
+    shape: { query: z.string().describe('name, partial name, path fragment, or a few words describing it'), limit: num(1, 100).optional() },
+    async run({ project }, a) {
+      const limit = (a.limit as number) ?? 25;
+      const r = await project.smartSearch(String(a.query), limit);
+      const line = (n: GraphNode) => `${refLabel(n)}  {${n.id}}${n.signature ? `  ${truncate(n.signature, 80)}` : ''}${r.scores?.[n.id] !== undefined ? `  (likely match ${Math.round(r.scores[n.id] * 100)}%)` : ''}`;
+      return r.nodes.length ? r.nodes.map(line).join('\n') : 'No matches.';
     },
   },
   {
@@ -116,6 +118,10 @@ export const FLOCODE_TOOLS: NxTool[] = [
         n.signature ? `signature: ${n.signature}` : '',
         n.meta && Object.keys(n.meta).length ? `meta: ${JSON.stringify(n.meta)}` : '',
         d.summary ? `summary${d.summary.stale ? ' (stale: code changed since)' : ''}:\n${explanationLines(d.summary.text).join('\n')}` : '',
+        d.role ? `role (automatic guess, ${Math.round(d.role.p * 100)}%): ${ROLES[d.role.id].label}` : '',
+        d.suggestions?.length
+          ? `possible runtime links (automatic guesses, not verified; they share a string):\n${d.suggestions.map((x) => `  ${x.from === n.id ? `→ ${x.toName} {${x.to}}` : `← ${x.fromName} {${x.from}}`} via "${x.value}" ${Math.round(x.p * 100)}%`).join('\n')}`
+          : '',
         d.runtime ? `runtime: ${d.runtime.count} calls, ${d.runtime.errors} errors, avg ${d.runtime.avgMs.toFixed(1)}ms, p95 ${d.runtime.p95Ms.toFixed(1)}ms` : '',
         `incoming:\n${refs(d.callers)}`,
         `outgoing:\n${refs(d.callees)}`,

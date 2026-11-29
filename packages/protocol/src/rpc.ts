@@ -10,6 +10,9 @@ import type {
   Flow,
   Graph,
   GraphNode,
+  JudgedCall,
+  LinkSuggestion,
+  NodeRole,
   NodeDetail,
   ProjectInfo,
   ProjectSettings,
@@ -41,6 +44,15 @@ export interface Methods {
   'ai.setEnabled': { params: { enabled: boolean }; result: AiState };
   /** one tiny completion to check a provider works (costs a few tokens) */
   'ai.test': { params: { provider: ProviderId }; result: { ok: boolean; message: string } };
+  /** check the Jev key: lists the account's models, costs nothing */
+  'ai.testJudge': { params: {}; result: { ok: boolean; message: string } };
+  /** ambiguous calls in a project with Jev's pick, for evaluating call resolution (scripts/jev-eval.mjs) */
+  'judge.calls': { params: { projectId: string }; result: JudgedCall[] };
+  /** Jev's role for each judged node */
+  'judge.roles': { params: { projectId: string }; result: Record<string, NodeRole> };
+  /** runtime links Jev suggests (accept one with graph.annotate) */
+  'judge.suggestions': { params: { projectId: string }; result: LinkSuggestion[] };
+  'judge.dismiss': { params: { projectId: string; key: string }; result: { ok: true } };
 
   'projects.list': { params: {}; result: ProjectInfo[] };
   'projects.add': { params: { root: string; name?: string }; result: ProjectInfo };
@@ -50,6 +62,8 @@ export interface Methods {
   'index.rebuild': { params: { projectId: string }; result: { ok: true } };
   'graph.get': { params: { projectId: string }; result: Graph };
   'graph.search': { params: { projectId: string; query: string; limit?: number }; result: GraphNode[] };
+  /** search that understands a phrase ("where are users saved"): Jev re-ranks the candidates while it is on; otherwise plain search */
+  'graph.smartSearch': { params: { projectId: string; query: string; limit?: number }; result: { nodes: GraphNode[]; ranked: boolean; scores?: Record<string, number> } };
   'node.inspect': { params: { projectId: string; nodeId: string }; result: NodeDetail };
   'node.summarize': { params: { projectId: string; nodeId: string; provider?: ProviderId; force?: boolean }; result: Summary };
   'flow.trace': { params: { projectId: string; nodeId: string; direction?: 'down' | 'up'; depth?: number }; result: Flow };
@@ -70,6 +84,8 @@ export interface Methods {
   'edits.list': { params: { projectId: string; status?: EditProposal['status'] }; result: EditProposal[] };
   'edits.approve': { params: { editId: string }; result: EditProposal };
   'edits.reject': { params: { editId: string }; result: EditProposal };
+  /** ask Jev to review a proposed diff (again) */
+  'edits.review': { params: { editId: string }; result: EditProposal };
 
   'container.status': { params: { projectId: string }; result: ContainerStatus };
   'container.start': { params: { projectId: string }; result: ContainerStatus };

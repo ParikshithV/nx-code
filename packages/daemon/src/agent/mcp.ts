@@ -20,7 +20,7 @@ export async function handleMcp(hub: Hub, req: IncomingMessage, res: ServerRespo
     return;
   }
   // flocode's own agents (mcpToken) follow the AI switch; your tools (user token) follow the MCP switch
-  if (token === hub.mcpToken && !hub.ai.active) {
+  if (token === hub.mcpToken && !hub.ai.agents) {
     res.writeHead(403, { 'content-type': 'text/plain' }).end('AI is off in flocode.');
     return;
   }

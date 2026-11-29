@@ -37,7 +37,8 @@ export function App() {
   const running = useStore((s) => s.sessions.some((x) => x.status === 'running'));
   const hasProject = useStore((s) => s.projects.length > 0);
   const conn = useStore((s) => s.conn);
-  const aiOn = useStore((s) => !!s.ai?.active);
+  // the Agent tab needs an agent; Jev alone only adds checks to other views
+  const aiOn = useStore((s) => !!s.ai?.agents);
   const showAiSetup = useStore((s) => s.showAiSetup);
   const centerView = useStore((s) => s.centerView);
   const leftView = useStore((s) => s.leftView);

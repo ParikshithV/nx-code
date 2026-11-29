@@ -24,10 +24,13 @@ export class Store {
       CREATE TABLE IF NOT EXISTS runtime_nodes (node_id TEXT PRIMARY KEY, json TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS runtime_edges (k TEXT PRIMARY KEY, src TEXT NOT NULL, dst TEXT NOT NULL, count INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS annotations (k TEXT PRIMARY KEY, src TEXT NOT NULL, dst TEXT NOT NULL, label TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS judgments (k TEXT PRIMARY KEY, model TEXT NOT NULL, json TEXT NOT NULL, created_at INTEGER NOT NULL);
     `);
     // v0.1 annotations had no author; only agents could create them then
     const cols = this.db.prepare('PRAGMA table_info(annotations)').all() as { name: string }[];
     if (!cols.some((c) => c.name === 'source')) this.db.exec("ALTER TABLE annotations ADD COLUMN source TEXT NOT NULL DEFAULT 'agent'");
+    const scols = this.db.prepare('PRAGMA table_info(summaries)').all() as { name: string }[];
+    if (!scols.some((c) => c.name === 'check_json')) this.db.exec('ALTER TABLE summaries ADD COLUMN check_json TEXT');
   }
 
   close() {
@@ -68,14 +71,30 @@ export class Store {
   // summaries
   getSummary(nodeId: string): Summary | undefined {
     const r = this.db.prepare('SELECT * FROM summaries WHERE node_id = ?').get(nodeId) as
-      | { hash: string; provider: string; text: string; created_at: number }
+      | { hash: string; provider: string; text: string; created_at: number; check_json: string | null }
       | undefined;
-    return r ? { hash: r.hash, provider: r.provider, text: r.text, createdAt: r.created_at } : undefined;
+    if (!r) return undefined;
+    const s: Summary = { hash: r.hash, provider: r.provider, text: r.text, createdAt: r.created_at };
+    if (r.check_json) {
+      try {
+        s.check = JSON.parse(r.check_json);
+      } catch {}
+    }
+    return s;
   }
   putSummary(nodeId: string, s: Summary) {
     this.db
-      .prepare('INSERT OR REPLACE INTO summaries (node_id, hash, provider, text, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(nodeId, s.hash, s.provider, s.text, s.createdAt);
+      .prepare('INSERT OR REPLACE INTO summaries (node_id, hash, provider, text, created_at, check_json) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(nodeId, s.hash, s.provider, s.text, s.createdAt, s.check ? JSON.stringify(s.check) : null);
+  }
+
+  // Jev judgments, keyed by a hash of model + state + questions
+  getJudgment(k: string): unknown {
+    const r = this.db.prepare('SELECT json FROM judgments WHERE k = ?').get(k) as { json: string } | undefined;
+    return r ? JSON.parse(r.json) : undefined;
+  }
+  putJudgment(k: string, model: string, answers: unknown) {
+    this.db.prepare('INSERT OR REPLACE INTO judgments (k, model, json, created_at) VALUES (?, ?, ?, ?)').run(k, model, JSON.stringify(answers), Date.now());
   }
 
   // edits

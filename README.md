@@ -49,7 +49,14 @@ flocode mcp install    # register with Claude Code and/or Codex (once)
 - **Inspector.** Signature, callers and callees with arguments, source, tests, git history and runtime stats. Plus AI explanations if you turn AI on.
 - **Code reader.** File tree, tabs and symbol outline, synced with the map. Read-only until you press Edit.
 - **Manual links.** Record what static analysis can't see (queues, DI, config). Links survive re-indexing.
-- **Agents (optional).** Claude, ChatGPT (Codex) or any OpenAI-compatible API, using graph tools that highlight what they're talking about on your map.
+- **Agents (optional).** Claude, ChatGPT (Codex), or any OpenAI-compatible endpoint you type in (OpenRouter, OpenAI, Ollama, LM Studio…), using graph tools that highlight what they're talking about on your map.
+- **Quick checks with Jev (optional).** Add a [Typesafe](https://docs.typesafe.ai) key and Jev answers fast yes/no and pick-one questions about your code. It never writes code; it only labels, ranks and flags things for you:
+  - flags risky agent edits (scope creep, auth or secrets, weaker error handling, data loss, exposed secrets);
+  - checks AI explanations against the code, and keeps an old explanation when the code changed but it still holds;
+  - picks the right target for ambiguous calls (or says it is none of them), and for runtime spans that match several functions;
+  - suggests links the analysis can't see, such as an event one part notifies and another listens to (you add or dismiss each);
+  - tags what each file, class and function is for (entry point, core logic, data access, UI, …);
+  - understands phrase search ("where are api keys saved") in the palette, the terminal search and the agent's `graph_search`, and points the agent at the right code before it starts.
 - **Containers (optional).** A Docker/Podman container per project to run the app, tests and agent commands.
 - **Runtime overlay.** Send OpenTelemetry (OTLP/HTTP JSON) to flocode and see real call counts, latency and errors on the graph.
 
@@ -66,7 +73,8 @@ Routes are detected from registrations (`app.get('/x', h)`, `HandleFunc("/x", h)
 | Need | For |
 |---|---|
 | **Node.js ≥ 22.13** | Everything |
-| [Claude Code](https://claude.com/claude-code), the Codex CLI + `@openai/codex-sdk`, **or** an OpenAI-compatible endpoint | AI agents *(optional)* |
+| [Claude Code](https://claude.com/claude-code), the Codex CLI + `@openai/codex-sdk`, **or** OpenAI-compatible endpoints (e.g. an OpenRouter key) | AI agents *(optional)* |
+| A Typesafe API key | Jev quick checks *(optional)* |
 | Docker or Podman | Container mode *(optional)* |
 
 ## Commands
@@ -106,7 +114,7 @@ Explore opens on a list of everything worth starting from (routes, tables, servi
 | `←` `→` · `Tab` | In a node: pick a side · move to its contents and tests |
 | `f` / `u` | Flow from here / flow leading here (`r` reverses it) |
 | `w` | One-time web link for the current view (valid once, 10 min) |
-| `1` `2` `3` `4` | Explore · edits (diff beside the list, `a` apply, `r` reject) · run · agent |
+| `1` `2` `3` `4` | Explore · edits (diff beside the list, `a` apply, `r` reject, `c` check with Jev) · run · agent |
 | `:` · `Ctrl+K` | Command palette: `search`, `open`, `trace`, `web`, `mcp`, `ai`, `connect`, `help` |
 | `?` · `q` | All keys for this view · quit |
 
@@ -166,11 +174,14 @@ Optional `.flocode.json` at the project root:
 <details>
 <summary><b>AI, privacy and API keys</b></summary>
 
-- **AI off means off.** No agent, no summaries, no `claude`/`codex` processes started, and no network requests.
+- **AI off means off.** No agent, no summaries, no Jev checks, no `claude`/`codex` processes started, and no network requests. Jev-picked links, reviews and checks are hidden too.
 - `--no-ai` / `FLOCODE_AI=off` lock AI off for that daemon. The UI can't override it.
-- **API keys:** an environment variable is best (nothing stored). Otherwise the key goes in `~/.flocode/secrets.json` (mode `0600`).
-- Keys are never logged, never returned to clients, never passed to subprocesses, and are redacted from errors. They are sent only to the configured `https://` base URL (plain `http://` only for localhost), and redirects are refused.
-- Keys can only be entered on the host machine. Changing the endpoint host or removing the provider deletes the key.
+- **Endpoints** are typed in: base URL, model, and a key. Add as many as you like (`flocode ai setup` or the AI settings in the web app) and pick a default agent and, optionally, a cheaper one for explanations.
+- **OpenRouter:** flocode only routes to model hosts that neither keep nor train on your prompts, unless you allow it per endpoint. It shows real cost per turn and says so when you are out of credits.
+- **Endpoint keys:** an environment variable is best (nothing stored). Otherwise the key goes in `~/.flocode/secrets.json` (mode `0600`), bound to the host it was entered for.
+- **Jev** takes just a key, stored the same way. flocode uses the official `@typesafe-ai/sdk` with every option set explicitly, so stray `TYPESAFE_*` variables are ignored. The model is pinned (`jev-1.14.0`), answers are cached per project, and it never logs request bodies. You can turn Jev off for a single project in **Run**.
+- Keys are never logged, never returned to clients, never passed to subprocesses, and are redacted from errors. They are sent only to their `https://` base URL (plain `http://` only for localhost), and redirects are refused.
+- Keys can only be entered on the host machine. Changing an endpoint's host or removing it deletes its key.
 </details>
 
 ## How it works

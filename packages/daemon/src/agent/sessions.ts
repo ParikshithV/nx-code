@@ -112,6 +112,7 @@ export class SessionManager {
     if (s.info.status === 'running') throw new RpcError(409, 'The agent is still working on the previous message. Interrupt it or wait.');
     const project = this.hub.project(s.info.projectId);
     const provider = await this.hub.provider(s.info.provider);
+    s.info.provider = provider.id; // sessions from before named endpoints said "openai"
     if (s.info.title === 'New session') s.info.title = text.slice(0, 60);
 
     let prompt = text;
@@ -129,6 +130,17 @@ export class SessionManager {
     s.abort = abort;
     void (async () => {
       try {
+        // nothing selected: Jev guesses what the question is about, so the agent starts there instead of searching
+        if (!focusNodeIds?.length && project.judgeOn) {
+          const route = await project.routeQuestion(text, AbortSignal.any([abort.signal, AbortSignal.timeout(6000)])).catch(() => undefined);
+          const gi = project.index;
+          const nodes = (route?.nodeIds ?? []).map((nid) => gi.byId.get(nid)).filter((n) => !!n);
+          if (nodes.length) {
+            const lines = nodes.map((n) => `- ${n.kind} ${n.name} {${n.id}}${n.file ? ` at ${n.file}:${n.startLine ?? 1}` : ''}`);
+            prompt = `[Probably relevant (a quick automatic guess; verify before relying on it)]\n${lines.join('\n')}\n\n${prompt}`;
+            this.emit(id, { type: 'highlight', nodeIds: nodes.map((n) => n.id), note: `Jev: probably about ${nodes.map((n) => n.name).join(', ')}` });
+          }
+        }
         const r = await provider.runTurn({
           prompt,
           resumeId: s.resumeId,
@@ -137,7 +149,7 @@ export class SessionManager {
           mcpUrl: `http://127.0.0.1:${this.hub.port}/mcp/${project.id}/${id}`,
           mcpToken: this.hub.mcpToken,
           signal: abort.signal,
-          model: this.hub.ai.model(s.info.provider),
+          model: this.hub.ai.model(provider.id),
           emit: (e) => this.emit(id, e),
           setResumeId: (rid) => (s.resumeId = rid),
         });

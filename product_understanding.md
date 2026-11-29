@@ -53,13 +53,24 @@ An **IDE that shows how code actually works, with optional AI agents** (original
 
 ## 3a. AI switch, providers, key handling (added 2026-11-28)
 
-- `daemon/src/ai.ts` `AiManager` owns it. `~/.flocode/config.json` → `ai: {configured, enabled, providers[], defaultProvider, models{claude,codex}, openai{baseUrl, model, apiKeyEnv}}` (no secrets). `~/.flocode/secrets.json` (0600, atomic write, perms re-tightened on read) holds `openaiApiKey`.
-- **active = configured && enabled && providers.length && !locked.** Lock: `serve --no-ai` / `FLOCODE_AI=off` (UI can't override). Providers are created **lazily** (dynamic import) — with AI off no `which claude`, no SDK load, no network.
+- `daemon/src/ai.ts` `AiManager` owns it. `~/.flocode/config.json` → `ai: {configured, enabled, providers[], defaultProvider, explainProvider, models{claude,codex}, endpoints[{id:'ep:<slug>', name, baseUrl, model, apiKeyEnv?, allowDataCollection?}]}` (no secrets). `~/.flocode/secrets.json` (0600, atomic write, perms re-tightened on read) holds `endpoints{id: {key, host}}` and `jev`. A v0.2 `ai.openai` + `openaiApiKey` migrates on read to endpoint `ep:openai`; provider id `openai` (old sessions, project defaults) normalizes to it.
+- Provider ids: `claude | codex | ep:<slug>`. Every endpoint is an agent provider. Labels via `providerLabel(id, ai)` (protocol).
+- **active = configured && enabled && (providers.length || Jev key) && !locked**; **agents = active && providers.length** (Agent tab, explain, agent MCP token); **judge.active = active && Jev key**. Lock: `serve --no-ai` / `FLOCODE_AI=off` (UI can't override). Providers and the Typesafe SDK are created **lazily** (dynamic import) — with AI off no `which claude`, no SDK load, no network.
 - Gated when inactive: `agent.start/send`, `node.summarize` (423), `/mcp` (403), summaries dropped from `inspect`, **agent-written annotations hidden** (annotations table has `source user|agent`; legacy rows = agent). Switching off interrupts running turns. `ai.updated` notification.
 - RPC: `ai.get/detect/configure/setEnabled/test`, `graph.annotate` (user) / `graph.unannotate`. `dispatch(method, params, {loopback})`.
 - OpenAI-compatible provider (`agent/openai.ts`): Chat Completions + streaming + tool calls, tools taken from the daemon's own MCP endpoint (same powers as other agents), threads persisted under `~/.flocode/threads/` (0600). Small-model hardening: arg repair (fences, trailing commas, double-encoding), unknown-tool and repeated-call guards, 40-step cap; shared tools coerce `"6"`→6, string→list, `"upstream"`→up, and `resolveNode` accepts bare names/`{ids}`. New tool `file_read`. System prompt shortened with id examples.
 - **Key security:** https only (http only for loopback); no credentials/query in URL; `redirect: 'error'`; key only in Authorization header; errors redacted (`redact()`); never in RPC results/events/logs/config; key RPC refused from non-loopback clients; stored key dropped when the endpoint host changes or the provider is removed; key env var stripped from claude/codex subprocess env (`childEnv`, `SECRET_ENV`); terminal input hidden (readline closed during entry); web uses a password field and clears it after save.
-- Onboarding: CLI first run (`flocode [dir]`/`tui`, TTY only, skip with `--no-setup`) → `daemon/src/setup.ts`; web shows `AiSetup` modal when `!ai.configured`. "Continue without AI" = `configure({providers: []})`.
+- Onboarding: CLI first run (`flocode [dir]`/`tui`, TTY only, skip with `--no-setup`) → `daemon/src/setup.ts` (CLIs, then an endpoint list with add/edit/remove, then a Jev key); web shows `AiSetup` modal when `!ai.configured` (Agents · Endpoints · Quick checks · default / explain-with). "Continue without AI" / "Turn AI off" = `ai.setEnabled(false)`: nothing set up is cleared (removing an endpoint or key is explicit).
+- OpenRouter (host `openrouter.ai` only): `X-Title: flocode` (no referrer), `usage: {include: true}` → real `costUsd` on `done`, `provider: {data_collection: 'deny'}` unless the endpoint allows it, clear 402 / no-host-for-privacy messages.
+
+## 3b. Jev (Typesafe System One) quick checks (added 2026-11-29)
+
+- `daemon/src/judge/`: `index.ts` (vendor-neutral `Judge` + `askCached` / `cachedOnly`, `JEV_MODEL = 'jev-1.14.0'`), `jev.ts` (wraps `@typesafe-ai/sdk` `TypeSafeClient` with explicit apiKey/baseURL/defaultModel/logLevel 'warn'/stderr logger/no-redirect fetch/retries 3; zstd only for api.typesafe.ai; errors mapped and redacted), `features.ts`.
+- Cache: `judgments(k = sha256(model, state, questions))` table per project. Same question on unchanged code is never paid twice. `FLOCODE_JEV_BASE_URL` overrides the API root (tests/proxies; https or loopback http).
+- Features, each gated on `project.judgeOn` (= `ai.judgeActive && settings.judge !== false`):
+  1. **Edit review**: 4 noul checks per proposed diff (`scope, security, errors, data`) → `EditProposal.review`; shown as flags in web Changes / TUI Edits; `edits.review` re-asks. Hidden (stripped by `present()`) while AI is off.
+  2. **Explanations**: after a new explanation, each effect/watch claim is checked → `Summary.check.unsupported` (shown with `?`). On a stale explanation, "update" (non-forced summarize) asks whether it still holds (≥0.8 → keep, rehash, `check.revalidatedAt`) before buying a new one.
+  3. **Ambiguous calls**: `link()` reports `AmbiguousCall`s and takes `callHints` (cache-only, synchronous). After each index the project asks up to 300 uncached sites (4 at a time, choice question over candidates), then `indexer.relinkNow()` (no re-parse). Judged edges: `judged: true`, `confidence` = Jev's p; losers < 0.15 dropped when the winner ≥ 0.6. Progress in `ProjectInfo.judge`. `judge.calls` RPC + `scripts/jev-eval.mjs` (export → label → score).
 - Without AI: web hides Agent tab / Ask agent / Explain; top bar has the AI switch + ⚙ setup; inspector shows `structuralSummary()` (protocol/view.ts, deterministic) and "Link to…" manual links. TUI drops the agent tab, opens on Explore, hides s/a keys.
 
 ## 3b. Terminal-first UX, MCP, remote (added 2026-11-28)
@@ -149,11 +160,14 @@ Verified:
 - 2026-11-28 offline check: daemon + CLI + TUI run under a Node preload that blocks/logs every non-loopback socket/DNS (`unshare -n` is blocked by AppArmor here); web app driven in headless Chromium with all non-localhost requests aborted. Zero outbound attempts, no-AI and AI-via-localhost flows. Bundle scan: no CDN/font/remote assets.
 - 2026-11-28 real **Claude Haiku 5.5** turn via `claude` CLI on redrabbit-ai: 7 tool calls, 0 tool errors, correct trace, $0.006; summary OK.
 
+- 2026-11-29 endpoints + Jev: **29/29 tests** (new: v0.2 migration; several endpoints + OpenRouter privacy/attribution/cost/402 via patched fetch; Jev key entry with stray `TYPESAFE_*` vars ignored; edit review + cache; explanation check + revalidation without a new completion; judged call edges, per-project opt-out, AI-off hiding with zero Jev requests; redirect refusal).
+
 Not verified:
 - **Container mode** (no Docker/Podman on this laptop).
 - **`flocode connect` against a real SSH server** (only a fake ssh in tests) and `flocode mcp install` against real Claude Code/Codex configs (Codex path covered by code only; `claude mcp add` not run, to avoid changing the user's real config).
 - **Codex provider** (needs `codex` CLI + `npm i -g @openai/codex-sdk`), so small ChatGPT models are untested.
-- OpenAI-compatible provider against a real hosted API (only a local scripted stand-in so far).
+- OpenAI-compatible provider against a real hosted API (only a local scripted stand-in so far); OpenRouter only through a patched fetch.
+- Jev against the real Typesafe API (fake server only): answer quality, latency and the zstd path are unmeasured. Run `scripts/jev-eval.mjs` on a real repo before trusting judged edges.
 
 ## 7. Known limits / open issues
 
@@ -183,3 +197,18 @@ Not verified:
 - User's machine: i5-8265U, 16 GB RAM, MX250, Ubuntu 24.04; no Docker/Podman installed.
 - Other projects used as test subjects: `~/projects/redrabbit-ai` (in-house TTS + judge service; TS gateway + Python), `~/projects/nord-watch-re`. Don't modify them while testing (the one test edit on redrabbit-ai was rejected; repo unchanged).
 - User email/personal details are private — never send them to external services.
+
+
+### Jev, later features (v0.3)
+
+- **Background pass** per project after each index: ambiguous calls → roles → hidden links, each bounded (300 calls, 1500 roles, 120 link questions), cached by question hash, cancelled when Jev or AI goes off. Progress is in `ProjectInfo.judge` (`phase`, `roles`, `suggestions`).
+- **Calls** have a `none` option; `none ≥ 0.7` drops every candidate. Each candidate says which function it is defined inside (local helpers with the same name).
+- **Hidden links**: the extractor records key-like string arguments of calls (`FileFacts.keys`, extractor v4); the linker pairs uses in different files with no edge, never two uses with the same call name, and only announce/handle pairs for strings used by more than 8 symbols. Jev's `a_to_b / b_to_a / none` ≥ 0.6 becomes a suggestion; accept = `graph.annotate`, dismiss = `judge.dismiss` (stored as `dismissed:<key>`).
+- **Roles**: one choice question per file/class/function (methods inherit the class role). Callers are a count bucket, not names, so new callers don't re-ask.
+- **Runtime spans** that match several functions wait (bounded) for Jev's pick, then are replayed.
+- **Phrase search** (`graph.smartSearch`): BM25 text index (name words, doc comments, body identifiers, path, code synonyms) + exact names → up to 30 candidates → Jev re-ranks. Single words stay plain search.
+- **Agent routing**: with nothing selected, Jev guesses intent and focus nodes; ≥ 0.25 focus nodes are prepended to the prompt as a hint and shown as a highlight.
+
+- **Indexer scoping (extractor v5)**: a function in an object literal (`{ 'agent.start': async () => … }`, `emit: (e) => …`) is a function nested under the definition it's written in, not a class method, and a quoted key keeps its full text (`agent.start`). A `const f = …` inside a function body is a local helper of that function. Bare calls resolve lexically first (the caller's own helpers, then enclosing functions); in JS/TS and Python a bare call never reaches a method and a class body is not a scope; methods of literals (`/re/.exec`, `'x'.trim`) are built-ins. On flocode this cut ambiguous calls from 51 to 11 and removed 73 wrong or guessed call edges.
+
+Evaluation on flocode itself (Nov 2026, jev-1.14.0): calls 57/57 right before the indexer fix (first-candidate guess: 23/57), and 11/11 of the genuinely ambiguous ones after it; hidden links 44/44 real event links found, 85% of suggestions real; roles 60/60 sampled defensible; edit review catches every risky test diff with no flags on harmless ones, but over-flags "does more than the reason says"; claim checks 13/14 unsupported claims flagged with no false flags; phrase search top-1 75% (tuned queries) / 50% (held-out); "explanation still holds" is conservative (keeps 1 of 3 unchanged, never kept a stale one).

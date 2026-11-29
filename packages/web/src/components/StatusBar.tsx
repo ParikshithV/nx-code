@@ -1,4 +1,4 @@
-import { PROVIDER_LABEL } from '@flocode/protocol';
+import { providerLabel } from '@flocode/protocol';
 import { Icon } from '../icons';
 import { showLeftView, useStore } from '../store';
 
@@ -11,7 +11,8 @@ export function StatusBar() {
   const pending = useStore((s) => s.edits.filter((e) => e.status === 'pending').length);
   const running = useStore((s) => s.sessions.some((x) => x.status === 'running'));
   const ai = useStore((s) => s.ai);
-  const provider = ai?.active ? (ai.defaultProvider ?? ai.providers[0]?.id) : undefined;
+  const provider = ai?.agents ? (ai.defaultProvider ?? ai.providers[0]?.id) : undefined;
+  const judging = project?.judge;
 
   return (
     <footer className="statusbar">
@@ -53,10 +54,16 @@ export function StatusBar() {
           <span className="pulse" /> agent working
         </button>
       ) : null}
+      {judging?.running ? (
+        <button className="sb-item" onClick={() => showLeftView('run')} title={judging.phase === 'roles' ? 'Jev is tagging what each part of the code is for' : judging.phase === 'links' ? 'Jev is looking for runtime links the analysis can\'t see' : 'Jev is resolving ambiguous calls'}>
+          <span className="pulse" /> Jev{' '}
+          {judging.phase === 'roles' ? `roles ${judging.roles.done}/${judging.roles.total}` : judging.phase === 'links' ? 'links…' : `calls ${judging.judged}/${judging.ambiguous}`}
+        </button>
+      ) : null}
       {ai && !ai.locked ? (
         <button className="sb-item" onClick={() => useStore.setState({ showAiSetup: true })} title="AI settings">
           <Icon name="spark" size={12} />
-          {ai.active && provider ? PROVIDER_LABEL[provider] : ai.configured ? 'AI off' : 'No AI'}
+          {ai.active ? [provider ? providerLabel(provider, ai) : '', ai.judge.active ? 'Jev' : ''].filter(Boolean).join(' + ') || 'AI on' : ai.configured ? 'AI off' : 'No AI'}
         </button>
       ) : null}
     </footer>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { KIND_GLYPH, PROVIDER_LABEL, type AgentEvent, type ProviderId } from '@flocode/protocol';
+import { KIND_GLYPH, providerLabel, type AgentEvent, type ProviderId } from '@flocode/protocol';
 import { client, newSession, openSession, sendToAgent, setError, setFocus, showLeftView, useStore } from '../store';
 import { Markdown } from './Markdown';
 
@@ -42,6 +42,7 @@ export function AgentPanel() {
   const sessionId = useStore((s) => s.sessionId);
   const providers = useStore((s) => s.ai?.providers ?? []);
   const aiDefault = useStore((s) => s.ai?.defaultProvider);
+  const ai = useStore((s) => s.ai);
   const context = useStore((s) => s.agentContext);
   const byId = useStore((s) => s.byId);
   const projects = useStore((s) => s.projects);
@@ -79,7 +80,7 @@ export function AgentPanel() {
           <option value="">New conversation</option>
           {sessions.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.title} · {PROVIDER_LABEL[s.provider] ?? s.provider}
+              {s.title} · {providerLabel(s.provider, ai)}
             </option>
           ))}
         </select>
@@ -88,16 +89,16 @@ export function AgentPanel() {
             <select value={provider ?? ''} onChange={(e) => setProvider(e.target.value as ProviderId)} title="Agent">
               {providers.map((p) => (
                 <option key={p.id} value={p.id} disabled={!p.available} title={p.reason}>
-                  {PROVIDER_LABEL[p.id]}
+                  {providerLabel(p.id, ai)}
                   {p.available ? '' : ' (unavailable)'}
                 </option>
               ))}
             </select>
           ) : (
-            <span className="muted small">{providers[0] ? PROVIDER_LABEL[providers[0].id] : ''}</span>
+            <span className="muted small">{providers[0] ? providerLabel(providers[0].id, ai) : ''}</span>
           )
         ) : (
-          <span className="muted small">{session ? PROVIDER_LABEL[session.provider] : ''}</span>
+          <span className="muted small">{session ? providerLabel(session.provider, ai) : ''}</span>
         )}
         {running ? (
           <button onClick={() => void client.call('agent.interrupt', { sessionId: sessionId! })}>Stop</button>
