@@ -28,7 +28,7 @@ const initialProject = hash.get('project') ?? localStorage.getItem('nx-project')
 // keep secrets out of the address bar / history
 if (hashToken || linkCode) history.replaceState(null, '', `${location.pathname}${initialProject ? `#project=${encodeURIComponent(initialProject)}` : ''}`);
 
-export let token = hashToken ?? localStorage.getItem('nx-token') ?? '';
+let token = hashToken ?? localStorage.getItem('nx-token') ?? '';
 export const client = new NxClient({
   url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/rpc`,
   token,
@@ -55,7 +55,7 @@ async function redeemLink(code: string): Promise<string | undefined> {
 }
 
 /** right panel: about the selection */
-export type RightTab = 'inspect' | 'agent';
+type RightTab = 'inspect' | 'agent';
 /** left sidebar views, picked in the activity bar: project-wide tools */
 export type LeftView = 'files' | 'io' | 'edits' | 'run';
 /** on a phone only one pane shows at a time: the left views, the map/code, or the selection's details */
@@ -225,7 +225,7 @@ export async function boot() {
   });
 }
 
-export async function openProject(projectId: string) {
+async function openProject(projectId: string) {
   localStorage.setItem('nx-project', projectId);
   // once navigation history runs, it owns the address (each entry carries its project)
   if (!navReady) history.replaceState(history.state, '', projectUrl(projectId));
@@ -233,7 +233,7 @@ export async function openProject(projectId: string) {
   await Promise.all([loadGraph(), loadEdits(), loadSessions(), loadRuntime(), client.call('container.status', { projectId }).then((c) => set({ container: c }), () => {})]);
 }
 
-export async function loadGraph() {
+async function loadGraph() {
   const projectId = get().projectId;
   if (!projectId) return;
   try {
@@ -268,12 +268,12 @@ function defaultExpanded(g: Graph): Set<string> {
   return exp;
 }
 
-export async function loadEdits() {
+async function loadEdits() {
   const projectId = get().projectId;
   if (projectId) set({ edits: await client.call('edits.list', { projectId }) });
 }
 
-export async function loadSessions() {
+async function loadSessions() {
   const projectId = get().projectId;
   if (!projectId || !get().ai?.agents) return set({ sessions: [], sessionId: undefined, events: [] });
   const sessions = await client.call('agent.list', { projectId });
@@ -330,7 +330,7 @@ export async function select(nodeId: string | undefined, opts: { keepTab?: boole
 }
 
 /** Expand ancestors so the given nodes are visible on the canvas. */
-export function reveal(ids: string[]) {
+function reveal(ids: string[]) {
   const { byId } = get();
   const exp = new Set(get().expanded);
   for (const id of ids) {

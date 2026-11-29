@@ -84,7 +84,7 @@ const STOP = new Set(
 );
 
 /** words of an identifier or text: camelCase, snake_case and paths split, lower-cased, light stemming */
-export function tokens(text: string): string[] {
+function tokens(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/)) {
     if (raw.length < 2 || STOP.has(raw) || /^\d+$/.test(raw)) continue;

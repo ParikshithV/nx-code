@@ -3,7 +3,7 @@ import { BOUNDARY_KINDS, explanationLines, formatFlow, refLabel, ROLES, truncate
 import type { Hub } from '../hub.js';
 import type { Project } from '../project.js';
 
-export interface ToolCtx {
+interface ToolCtx {
   hub: Hub;
   project: Project;
   sessionId?: string;
@@ -32,7 +32,7 @@ const direction = () =>
  * name/path when it identifies one node. Otherwise explains with candidates,
  * so the model can retry with a real id.
  */
-export function resolveNode(project: Project, raw: unknown): string {
+function resolveNode(project: Project, raw: unknown): string {
   const gi = project.index;
   const id = String(raw ?? '')
     .trim()

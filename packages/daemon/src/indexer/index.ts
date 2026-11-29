@@ -34,7 +34,7 @@ const DEFAULT_IGNORE = [
 ];
 const MAX_FILE_BYTES = 1_000_000;
 
-export function isIgnored(rel: string, extra: string[]): boolean {
+function isIgnored(rel: string, extra: string[]): boolean {
   const p = rel.split(path.sep).join('/');
   for (const ig of [...DEFAULT_IGNORE, ...extra]) {
     if (ig.endsWith('/')) {

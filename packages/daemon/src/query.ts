@@ -6,7 +6,7 @@ import type { Commit, EdgeKind, Flow, FlowStep, Graph, GraphEdge, GraphNode, Nod
 
 const run = promisify(execFile);
 
-export const FLOW_KINDS: EdgeKind[] = ['calls', 'http', 'serves', 'queries', 'reads_env', 'external', 'annotated'];
+const FLOW_KINDS: EdgeKind[] = ['calls', 'http', 'serves', 'queries', 'reads_env', 'external', 'annotated'];
 
 /** Adjacency-indexed view over a graph snapshot. Rebuilt on every re-index. */
 export class GraphIndex {

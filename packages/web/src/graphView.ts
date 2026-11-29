@@ -24,8 +24,8 @@ export interface ViewEdge {
   members: string[];
 }
 
-export const KIND_PRIORITY: EdgeKind[] = ['http', 'serves', 'queries', 'external', 'reads_env', 'annotated', 'calls', 'imports', 'contains'];
-export const MAX_VISIBLE = 450;
+const KIND_PRIORITY: EdgeKind[] = ['http', 'serves', 'queries', 'external', 'reads_env', 'annotated', 'calls', 'imports', 'contains'];
+const MAX_VISIBLE = 450;
 
 const GROUP_NAME: Record<string, string> = { route: 'route', table: 'table', env: 'env var', external: 'external service' };
 export const groupId = (kind: NodeKind) => `group:${kind}`;

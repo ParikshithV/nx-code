@@ -17,7 +17,7 @@ export interface DefFact {
   decorators?: string[];
 }
 
-export interface CallFact {
+interface CallFact {
   owner?: string; // def key, undefined = file top level
   name: string;
   receiver?: string;
@@ -28,12 +28,12 @@ export interface CallFact {
   idArgs?: string[];
 }
 
-export interface ImportFact {
+interface ImportFact {
   spec: string;
   line: number;
 }
 
-export interface StringFact {
+interface StringFact {
   owner?: string;
   value: string;
   line: number;
@@ -50,7 +50,7 @@ export interface StringFact {
 }
 
 /** A short key-like string passed to a call: an event, queue, channel, method or cache name. */
-export interface KeyFact {
+interface KeyFact {
   owner?: string;
   value: string;
   line: number;
@@ -60,7 +60,7 @@ export interface KeyFact {
 /** looks like a name used as a key (order.created, user:signup, send-email), not prose or a path */
 const KEYLIKE_RE = /^[A-Za-z_][\w.:\-]{2,63}$/;
 
-export interface EnvFact {
+interface EnvFact {
   owner?: string;
   name: string;
   line: number;
@@ -127,7 +127,7 @@ const ROUTE_RE = /^\/[A-Za-z0-9_\-.~:{}<>\[\]*@$%=]*(\/[A-Za-z0-9_\-.~:{}<>\[\]*
 const CASE_RE = /^(switch_case|case_clause|case|when|match_arm|match_case|case_statement|case_pattern|switch_label|switch_section|when_entry|when_condition|expression_case)$/;
 const SQL_START = /^\s*(select|insert|update|delete|with|create|alter|replace|merge|upsert)\b/i;
 
-export function cleanString(raw: string): string {
+function cleanString(raw: string): string {
   let s = raw.trim();
   // language prefixes: f"", r"", b'', @"", $"", r#"..."#
   s = s.replace(/^[A-Za-z@$]{1,3}(?=["'`#])/, '');
@@ -142,7 +142,7 @@ export function cleanString(raw: string): string {
 }
 
 /** quick filter: only keep strings that can become boundary nodes */
-export function isInteresting(s: string): boolean {
+function isInteresting(s: string): boolean {
   if (s.length < 2 || s.length > 4000) return false;
   if (s.includes('://')) return true;
   const p = s.replace(/^(\{\*\})+/, '');
@@ -621,7 +621,7 @@ export async function extractFile(relPath: string, source: string, hash: string)
   return facts;
 }
 
-export function ownerAt(defs: DefFact[], line: number): string | undefined {
+function ownerAt(defs: DefFact[], line: number): string | undefined {
   let best: DefFact | undefined;
   for (const d of defs) {
     if (d.startLine <= line && line <= d.endLine && d.kind !== 'class') {

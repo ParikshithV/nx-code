@@ -176,7 +176,7 @@ Optional `.flocode.json` at the project root:
 
 - **AI off means off.** No agent, no summaries, no Jev checks, no `claude`/`codex` processes started, and no network requests. Jev-picked links, reviews and checks are hidden too.
 - `--no-ai` / `FLOCODE_AI=off` lock AI off for that daemon. The UI can't override it.
-- **Endpoints** are typed in: base URL, model, and a key. Add as many as you like (`flocode ai setup` or the AI settings in the web app) and pick a default agent and, optionally, a cheaper one for explanations.
+- **Endpoints** are typed in: base URL, model, and a key. Add them with `flocode ai setup` or the AI settings in the web app; the web settings also let you pick a default agent and, optionally, a cheaper one for explanations.
 - **OpenRouter:** flocode only routes to model hosts that neither keep nor train on your prompts, unless you allow it per endpoint. It shows real cost per turn and says so when you are out of credits.
 - **Endpoint keys:** an environment variable is best (nothing stored). Otherwise the key goes in `~/.flocode/secrets.json` (mode `0600`), bound to the host it was entered for.
 - **Jev** takes just a key, stored the same way. flocode uses the official `@typesafe-ai/sdk` with every option set explicitly, so stray `TYPESAFE_*` variables are ignored. The model is pinned (`jev-1.14.0`), answers are cached per project, and it never logs request bodies. You can turn Jev off for a single project in **Run**.

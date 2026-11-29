@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 /** What `flocode handshake` prints on the remote machine (last stdout line). */
-export interface Handshake {
+interface Handshake {
   flocode: 1;
   version: string;
   port: number;
@@ -27,7 +27,7 @@ export interface RemoteSession {
 }
 
 /** POSIX single-quote a string for a remote shell. */
-export function shq(s: string): string {
+function shq(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 

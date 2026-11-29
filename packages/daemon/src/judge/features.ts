@@ -10,7 +10,7 @@ import { askCached, cachedOnly, yes, type Answers, type Judge, type JudgeQuestio
 // ---------- edit review ----------
 
 /** Yes/no checks on every diff an agent proposes. Flags only inform the person reviewing; nothing is blocked. */
-export const EDIT_CHECKS: { id: string; label: string; q: string }[] = [
+const EDIT_CHECKS: { id: string; label: string; q: string }[] = [
   { id: 'scope', label: 'Does more than the reason says', q: 'Does this diff change behaviour beyond what the stated reason describes?' },
   { id: 'security', label: 'Touches auth or secrets', q: 'Does this diff change authentication, authorization, permissions, secrets or credentials handling?' },
   { id: 'errors', label: 'Weakens error handling', q: 'Does this diff remove or weaken error handling, input validation or safety checks?' },
@@ -71,7 +71,7 @@ export async function checkExplanation(
 // ---------- ambiguous calls ----------
 
 /** What Jev sees for one ambiguous call: the call in context and each candidate's head. */
-export function callQuestion(root: string, byId: Map<string, GraphNode>, site: AmbiguousCall, readFile: (rel: string) => string[] | undefined) {
+function callQuestion(root: string, byId: Map<string, GraphNode>, site: AmbiguousCall, readFile: (rel: string) => string[] | undefined) {
   const lines = readFile(site.file);
   if (!lines) return undefined;
   const from = byId.get(site.from);
@@ -105,7 +105,7 @@ export function callQuestion(root: string, byId: Map<string, GraphNode>, site: A
 }
 
 /** key in a call's probabilities for "none of the candidates" */
-export const NONE = 'none';
+const NONE = 'none';
 
 /** the innermost function or method whose body contains this definition */
 function enclosingFn(byId: Map<string, GraphNode>, n: GraphNode): GraphNode | undefined {
@@ -297,7 +297,7 @@ export function linkQuestion(byId: Map<string, GraphNode>, c: LinkCandidate, rea
   return { state, questions };
 }
 
-export const SUGGEST_AT = 0.6;
+const SUGGEST_AT = 0.6;
 
 export function suggestionFrom(c: LinkCandidate, a: Answers | undefined, byId: Map<string, GraphNode>): LinkSuggestion | undefined {
   const r = a?.link;
@@ -364,7 +364,7 @@ export function rankQuestion(query: string, cands: GraphNode[], byId: Map<string
 
 // ---------- questions to the agent ----------
 
-export const INTENTS = {
+const INTENTS = {
   lookup: 'find where something is, or what calls or uses it',
   explain: 'understand how or why something works',
   change: 'wants code added, changed, fixed or removed',

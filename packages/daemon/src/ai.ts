@@ -6,7 +6,7 @@ import { SECRET_ENV, type Provider } from './agent/provider.js';
 import type { OpenAiEndpoint } from './agent/openai.js';
 import { JEV_BASE_URL, JEV_MODEL, type Judge } from './judge/index.js';
 
-export const CLI_PROVIDERS = ['claude', 'codex'] as const;
+const CLI_PROVIDERS = ['claude', 'codex'] as const;
 type CliId = (typeof CLI_PROVIDERS)[number];
 const isCli = (id: string): id is CliId => (CLI_PROVIDERS as readonly string[]).includes(id);
 
@@ -82,7 +82,7 @@ const hostOf = (url: string) => {
 };
 
 /** A friendly default name for an endpoint, from its host. */
-export function nameForUrl(url: string): string {
+function nameForUrl(url: string): string {
   const h = hostOf(url).replace(/:\d+$/, '');
   if (/(^|\.)openrouter\.ai$/.test(h)) return 'OpenRouter';
   if (/(^|\.)openai\.com$/.test(h)) return 'OpenAI';
@@ -109,7 +109,7 @@ export function normalizeProviderId(id: string | undefined): ProviderId | undefi
   return id as ProviderId;
 }
 
-export function readAiConfig(): AiConfig {
+function readAiConfig(): AiConfig {
   const raw = readJson<{ ai?: Partial<AiConfig> & { openai?: { baseUrl?: string; model?: string; apiKeyEnv?: string } } }>(paths.config)?.ai;
   if (!raw) return { ...EMPTY, endpoints: [] };
   const endpoints = (Array.isArray(raw.endpoints) ? raw.endpoints : []).map(cleanEndpoint).filter((e): e is EndpointConfig => !!e);
@@ -134,7 +134,7 @@ export function readAiConfig(): AiConfig {
 }
 
 /** external MCP access; on unless the user turned it off */
-export function readMcpEnabled(): boolean {
+function readMcpEnabled(): boolean {
   return readJson<{ mcp?: { enabled?: boolean } }>(paths.config)?.mcp?.enabled !== false;
 }
 
@@ -199,7 +199,7 @@ function cleanModels(m: unknown, strict = true): Partial<Record<CliId, string>> 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 /** The key must never travel in cleartext: https only, except to a server on this machine (Ollama, LM Studio…). */
-export function checkBaseUrl(raw: string): URL {
+function checkBaseUrl(raw: string): URL {
   let u: URL;
   try {
     u = new URL(raw.trim());

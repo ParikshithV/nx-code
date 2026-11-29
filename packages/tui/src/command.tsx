@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Box, Text } from 'ink';
 import { KIND_GLYPH, truncate, type GraphNode, type NxClient } from '@flocode/protocol';
 import { BORDER, Hints, InputText, THEME, useLineInput } from './ui.js';

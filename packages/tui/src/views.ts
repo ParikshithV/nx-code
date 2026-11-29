@@ -71,7 +71,7 @@ export function suggestCommands(typed: string): CommandSpec[] {
 
 // ---------- neighbourhood ----------
 
-export const EDGE_WORD: Partial<Record<EdgeKind, string>> = {
+const EDGE_WORD: Partial<Record<EdgeKind, string>> = {
   calls: 'calls',
   http: 'HTTP',
   serves: 'handler',

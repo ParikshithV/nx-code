@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useInput } from 'ink';
 import {
   KIND_GLYPH,
@@ -680,7 +680,6 @@ export function App({ client, projectId, conn }: { client: NxClient; projectId: 
             request={request}
             onContext={onContext}
             onWeb={(c) => void web(c)}
-            openCommands={openCommands}
             onAsk={(n) => {
               setFocus((f) => (f.some((x) => x.id === n.id) ? f : [...f, n]));
               setTab('agent');

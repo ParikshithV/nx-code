@@ -17,7 +17,7 @@ const COMMON_METHODS = new Set(
   'get set has add delete remove clear push pop shift unshift append extend insert keys values items entries map filter reduce forEach find findIndex some every includes indexOf join split slice splice concat sort reverse replace replaceAll trim strip lower upper startsWith endswith endsWith format encode decode then catch finally toString valueOf toJSON copy count parse stringify dumps loads log debug info warn error'.split(' '),
 );
 
-export function isTestPath(p: string) {
+function isTestPath(p: string) {
   return TEST_RE.test(p);
 }
 
@@ -48,8 +48,6 @@ function sqlInfo(s: string): { verb: string; tables: string[] } | undefined {
   return { verb: m[1].toUpperCase(), tables: [...tables] };
 }
 
-export interface LinkResult extends Graph {}
-
 /**
  * Turns per-file facts into one graph. Resolution is name-based and
  * import-aware: same file > imported files > unique global match.
@@ -69,7 +67,7 @@ export interface AmbiguousCall {
 }
 
 /** One place a shared string is used: who uses it, how, and where. */
-export interface KeyUse {
+interface KeyUse {
   node: string;
   file: string;
   line: number;

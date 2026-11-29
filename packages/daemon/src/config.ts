@@ -8,7 +8,7 @@ export const VERSION = '0.1.0';
 export const DEFAULT_PORT = 7420;
 
 /** Everything flocode keeps lives here (override with FLOCODE_HOME). */
-export const HOME = process.env.FLOCODE_HOME ?? path.join(os.homedir(), '.flocode');
+const HOME = process.env.FLOCODE_HOME ?? path.join(os.homedir(), '.flocode');
 
 export const paths = {
   home: HOME,
@@ -54,7 +54,7 @@ export function readDaemonFile(): DaemonFile | undefined {
   }
 }
 
-export const DEFAULT_SETTINGS: ProjectSettings = {
+const DEFAULT_SETTINGS: ProjectSettings = {
   mode: 'ide',
   container: { image: 'node:24-bookworm', ports: [] },
   ignore: [],

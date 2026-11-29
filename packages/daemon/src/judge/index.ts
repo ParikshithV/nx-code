@@ -33,7 +33,7 @@ export interface Judge {
 }
 
 /** Same state + questions + model → same answer: never pay twice for an unchanged question. */
-export function judgmentKey(model: string, state: unknown, questions: Record<string, JudgeQuestion>): string {
+function judgmentKey(model: string, state: unknown, questions: Record<string, JudgeQuestion>): string {
   return crypto.createHash('sha256').update(JSON.stringify([model, state, questions])).digest('hex');
 }
 

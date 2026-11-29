@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useInput } from 'ink';
 import {
   KIND_GLYPH,
@@ -64,7 +64,6 @@ export function ExploreTab({
   onAsk,
   onContext,
   onWeb,
-  openCommands,
 }: {
   client: NxClient;
   project: ProjectInfo;
@@ -79,7 +78,6 @@ export function ExploreTab({
   onAsk(n: GraphNode): void;
   onContext(c: ExploreContext): void;
   onWeb(c: ExploreContext): void;
-  openCommands(): void;
 }) {
   const [results, setResults] = useState<GraphNode[]>([]);
   const [all, setAll] = useState<GraphNode[]>([]);
@@ -181,7 +179,7 @@ export function ExploreTab({
   const move = (d: number) => setSel((s) => Math.max(0, Math.min(pickable.length - 1, s + d)));
 
   /** the node's details below the neighbourhood; contents and tests can be picked (Tab) */
-  const details = useMemo(() => (detail ? detailLines(detail, width, aiState) : []), [detail, width, aiState]);
+  const details = useMemo(() => (detail ? detailLines(detail, width) : []), [detail, width]);
   const insideIds = useMemo(() => details.flatMap((l) => (l.id ? [l.id] : [])), [details]);
 
   // live preview of the highlighted row, without opening it
@@ -557,7 +555,7 @@ function roleLine(d: Pick<NodeDetail, 'role'>): string[] {
   return d.role ? [`${ROLES[d.role.id].label} (Jev ${Math.round(d.role.p * 100)}%): ${ROLES[d.role.id].hint}`] : [];
 }
 
-function detailLines(detail: NodeDetail, width: number, ai?: AiState): DLine[] {
+function detailLines(detail: NodeDetail, width: number): DLine[] {
   const n = detail.node;
   const lines: DLine[] = [];
   const push = (text: string, o: Partial<DLine> = {}) => wrap(text, width - 2).forEach((t) => lines.push({ text: t, ...o }));

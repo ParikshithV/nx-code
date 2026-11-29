@@ -1,4 +1,3 @@
-import React from 'react';
 import { render } from 'ink';
 import { NxClient } from '@flocode/protocol';
 import { App, type Connection } from './app.js';
@@ -15,6 +14,7 @@ export interface TuiOptions {
 }
 
 export { parseCommand, pipelineLines, COMMAND_HELP } from './views.js';
+export { runOnboarding } from './onboard.js';
 
 /** The main flocode interface: explore the graph, trace flows, review edits, chat with an agent (if AI is on). */
 export async function runTui(opts: TuiOptions): Promise<void> {
